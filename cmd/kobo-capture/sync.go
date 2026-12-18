@@ -13,6 +13,7 @@ import (
 
 	"github.com/fabianvf/kobo-progress-shim/internal/accounts"
 	"github.com/fabianvf/kobo-progress-shim/internal/cwasync"
+	"github.com/fabianvf/kobo-progress-shim/internal/dryrun"
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
 	"github.com/fabianvf/kobo-progress-shim/internal/setup"
 	"github.com/fabianvf/kobo-progress-shim/internal/store"
@@ -68,17 +69,17 @@ func (c *clients) get(token string) *hardcover.Client {
 
 // startSync runs the CWA sync, Want to Read downloads and the setup page, each
 // only when what it needs is configured. None of it is on the Kobo's path.
-func startSync(upstream *url.URL, books *store.Store, registry *accounts.Registry, hc *clients, dryRun bool) {
+func startSync(upstream *url.URL, books *store.Store, registry *accounts.Registry, hc *clients, dryRun bool) dryrun.Collections {
 	robot, password := os.Getenv("CWA_USER"), os.Getenv("CWA_PASSWORD")
 	if robot == "" || password == "" {
 		log.Print("cwa sync off: no CWA_USER and CWA_PASSWORD")
-		return
+		return nil
 	}
 	base, err := url.Parse(strings.TrimSuffix(env("CWA_URL", upstream.String()), "/") + "/")
 	interval, durErr := time.ParseDuration(env("CWA_SYNC_INTERVAL", "1h"))
 	if err != nil || durErr != nil || interval < time.Minute {
 		log.Print("cwa sync off: bad CWA_URL or CWA_SYNC_INTERVAL")
-		return
+		return nil
 	}
 	var downloads cwasync.Downloader
 	if llURL, key := os.Getenv("LL_URL"), os.Getenv("LL_API_KEY"); llURL != "" && key != "" {
@@ -103,17 +104,19 @@ func startSync(upstream *url.URL, books *store.Store, registry *accounts.Registr
 	if public != "" {
 		setupURL = strings.TrimSuffix(public, "/") + "/" + strings.Trim(env("SETUP_PATH", "/setup/"), "/")
 	}
-	go cwasync.New(cwasync.NewCWA(base, robot, password), shelves{base}, downloads, books, synced, dryRun).WithSetup(setupURL).Run(context.Background(), 2*time.Minute, interval)
+	syncer := cwasync.New(cwasync.NewCWA(base, robot, password), shelves{base}, downloads, books, synced, dryRun).WithSetup(setupURL)
+	go syncer.Run(context.Background(), 2*time.Minute, interval)
 
 	if !registry.SetupEnabled() || team == "" || aud == "" || public == "" {
 		log.Print("setup page off: needs ACCOUNTS_KEY, ACCESS_TEAM, ACCESS_AUD and PUBLIC_URL")
-		return
+		return syncer
 	}
 	username := func(ctx context.Context, token string) (string, error) { return hardcover.New(token).Username(ctx) }
 	mux := http.NewServeMux()
 	setup.New(setup.NewAccess(team, aud), registry, username, robotAdmin{base, robot, password}, books.LastEvent, books, public).Register(mux, env("SETUP_PATH", "/setup/"))
 	go func() { log.Print(http.ListenAndServe(env("SETUP_ADDR", ":8082"), mux)) }()
 	log.Print("setup page on")
+	return syncer
 }
 
 // shelves logs in as a user to make a shelf that syncs, which only they can do.

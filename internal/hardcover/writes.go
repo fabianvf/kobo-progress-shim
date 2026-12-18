@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 )
 
 // Hardcover's user_book_statuses ids.
@@ -11,6 +12,17 @@ const (
 	statusReading = 2
 	statusRead    = 3
 )
+
+// MovesShelf says whether steps from Reconcile put the book on a shelf or moved
+// it to another, which changes what the Kobo's collections should hold.
+func MovesShelf(steps []string) bool {
+	for _, step := range steps {
+		if strings.HasPrefix(step, "add to shelf as ") || strings.HasPrefix(step, "set status to ") {
+			return true
+		}
+	}
+	return false
+}
 
 // Want is the state the Kobo reports for a book. Reconcile compares it with
 // Hardcover and sends only the difference, which is what makes repeated syncs

@@ -88,7 +88,7 @@ func TestMatchesAndNeverKeepsAuth(t *testing.T) {
 	logged := capturedLog(t)
 	s, path := openStore(t)
 	kobo := found()
-	w := New(kobo, one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true)
+	w := New(kobo, one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true, nil)
 	w.Progress(progress(6, "Reading"))
 	w.Progress(progress(7, "Reading"))
 	w.Close()
@@ -119,7 +119,7 @@ func TestFailedLookupIsRetried(t *testing.T) {
 	capturedLog(t)
 	s, _ := openStore(t)
 	kobo := &fakeKobo{err: errors.New("status 403")}
-	w := New(kobo, one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true)
+	w := New(kobo, one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true, nil)
 	w.Progress(progress(6, "Reading"))
 	w.Progress(progress(7, "Reading"))
 	w.Close()
@@ -136,7 +136,7 @@ func TestCWABookMatchesFromSync(t *testing.T) {
 	s, _ := openStore(t)
 	kobo := &fakeKobo{err: kobostore.ErrNotFound}
 	hamilton := match.Book{ID: 545372, Title: "The Monster-God of Mamurth", Authors: []string{"Edmond Hamilton"}}
-	w := New(kobo, one(fakeLookup{books: []match.Book{hamilton}}, nil), s, true)
+	w := New(kobo, one(fakeLookup{books: []match.Book{hamilton}}, nil), s, true, nil)
 	w.Close() // handled in order here, because the queues are read in any order
 	w.handle(capture.SyncedBook{EntitlementID: "cwa", RevisionID: "cwa", Title: "The monster-god of Mamurth", Authors: []string{"Edmond Hamilton"}})
 	w.handle(capture.Progress{EntitlementID: "cwa", Percent: 100, Status: "Finished"})
@@ -150,7 +150,7 @@ func TestCWABookMatchesFromSync(t *testing.T) {
 func TestReadStaysRead(t *testing.T) {
 	capturedLog(t)
 	s, _ := openStore(t)
-	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true)
+	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true, nil)
 	w.Progress(progress(100, "Finished"))
 	w.Progress(progress(36, "Reading"))
 	w.Close()
@@ -162,7 +162,7 @@ func TestReadStaysRead(t *testing.T) {
 func TestRatingFindsBookByRevision(t *testing.T) {
 	logged := capturedLog(t)
 	s, _ := openStore(t)
-	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true)
+	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true, nil)
 	w.Progress(progress(6, "Reading"))
 	w.Rating(capture.Rating{ProductID: "rev", Stars: 5})
 	w.Rating(capture.Rating{ProductID: "unknown", Stars: 3})
@@ -189,7 +189,7 @@ func TestConfirmedMatchSurvivesSync(t *testing.T) {
 	if _, err := s.Confirm(ctx, "", "id", 9); err != nil {
 		t.Fatal(err)
 	}
-	w := New(found(), one(fakeLookup{}, nil), s, true)
+	w := New(found(), one(fakeLookup{}, nil), s, true, nil)
 	w.SyncedBook(capture.SyncedBook{EntitlementID: "id", Title: "Other"})
 	w.Close()
 	if b := book(t, s, "id"); b.HardcoverID != 9 || b.Outcome != store.Confirmed || b.Title != "Mine" {
@@ -204,7 +204,7 @@ func TestResentSyncKeepsAReview(t *testing.T) {
 	if err := s.Put(ctx, store.Book{EntitlementID: "id", Title: "Stone and Sky", Authors: []string{"Ben Aaronovitch"}, Outcome: "review"}); err != nil {
 		t.Fatal(err)
 	}
-	w := New(found(), one(fakeLookup{}, nil), s, true)
+	w := New(found(), one(fakeLookup{}, nil), s, true, nil)
 	w.SyncedBook(capture.SyncedBook{EntitlementID: "id", Title: "Stone and Sky", Authors: []string{"Ben Aaronovitch"}})
 	w.SyncedBook(capture.SyncedBook{EntitlementID: "other", Title: "x"})
 	w.Close()
@@ -229,7 +229,7 @@ func TestWritesResolvedBooksOnly(t *testing.T) {
 	logged := capturedLog(t)
 	s, _ := openStore(t)
 	writer := &fakeWriter{}
-	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, writer), s, true)
+	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, writer), s, true, nil)
 	p := progress(100, "Finished")
 	p.LastModified = "2026-11-09T01:02:03Z"
 	w.Progress(p)
@@ -253,7 +253,7 @@ func TestWritesResolvedBooksOnly(t *testing.T) {
 	}
 
 	writer = &fakeWriter{}
-	review := New(found(), one(fakeLookup{}, writer), s, true)
+	review := New(found(), one(fakeLookup{}, writer), s, true, nil)
 	review.Progress(capture.Progress{EntitlementID: "other", Percent: 50, Status: "Reading"})
 	review.Close()
 	if len(writer.wants) != 0 {
@@ -265,7 +265,7 @@ func TestFailedWriteStaysPendingAndRetries(t *testing.T) {
 	capturedLog(t)
 	s, _ := openStore(t)
 	writer := &fakeWriter{err: errors.New("hardcover down")}
-	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, writer), s, false)
+	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, writer), s, false, nil)
 	w.Progress(progress(6, "Reading"))
 	w.Rating(capture.Rating{ProductID: "rev", Stars: 5})
 	w.Close()
@@ -276,7 +276,7 @@ func TestFailedWriteStaysPendingAndRetries(t *testing.T) {
 
 	writer.err = nil
 	ctx := context.Background()
-	retry := New(found(), one(fakeLookup{}, writer), s, false)
+	retry := New(found(), one(fakeLookup{}, writer), s, false, nil)
 	if err := retry.handleRetry(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestResyncCantCrowdOutProgress(t *testing.T) {
 	capturedLog(t)
 	s, _ := openStore(t)
 	kobo := &blockingKobo{fakeKobo: *found(), entered: make(chan struct{}, 2), release: make(chan struct{})}
-	w := New(kobo, one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true)
+	w := New(kobo, one(fakeLookup{books: []match.Book{lightFantastic}}, nil), s, true, nil)
 	w.Progress(progress(6, "Reading"))
 	<-kobo.entered // the worker is stuck on a lookup, so the queues can only fill
 	for i := range 2 * queueSize {
@@ -331,7 +331,7 @@ func (crashingWriter) Reconcile(context.Context, hardcover.Want, bool) ([]string
 func TestProgressIsPendingBeforeTheWrite(t *testing.T) {
 	capturedLog(t)
 	s, _ := openStore(t)
-	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, crashingWriter{}), s, false)
+	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, crashingWriter{}), s, false, nil)
 	w.Progress(progress(6, "Reading"))
 	w.Close()
 	if b := book(t, s, "id"); !b.Pending {
@@ -349,7 +349,7 @@ func TestOnlyTheOwningAccountWrites(t *testing.T) {
 		}
 		return Account{}
 	}
-	w := New(found(), accounts, s, true)
+	w := New(found(), accounts, s, true, nil)
 	p := progress(6, "Reading")
 	p.User = "me"
 	w.Progress(p)
@@ -363,4 +363,65 @@ func TestOnlyTheOwningAccountWrites(t *testing.T) {
 	if err != nil || !ok || stranger.Outcome != "" || stranger.Pending {
 		t.Fatalf("stranger's book = %+v, ok %v, err %v", stranger, ok, err)
 	}
+}
+
+func TestShelfMoveUpdatesCollectionsBeforeTheSyncGoesOn(t *testing.T) {
+	s, _ := openStore(t)
+	sync := &fakeCollections{}
+	w := New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, &shelfWriter{}), s, false, sync)
+	p := progress(100, "Finished")
+	p.Release = func() { sync.calls = append(sync.calls, "release") }
+	w.Progress(p)
+	w.Close()
+	if got := strings.Join(sync.calls, ", "); got != "moved 427416 read, release, soon" {
+		t.Fatalf("calls = %s", got)
+	}
+
+	// Moved decides whether reading is a move; only a Hardcover shelf change
+	// asks for a run.
+	sync.calls = nil
+	fresh, _ := openStore(t)
+	w = New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, &fakeWriter{}), fresh, false, sync)
+	w.Progress(progress(40, "Reading"))
+	w.Close()
+	if got := strings.Join(sync.calls, ", "); got != "moved 427416 reading" {
+		t.Fatalf("calls = %s", got)
+	}
+
+	// Dry run never changes collections, and still lets the sync go on.
+	sync.calls = nil
+	w = New(found(), one(fakeLookup{books: []match.Book{lightFantastic}}, &shelfWriter{}), s, true, sync)
+	p.Release = func() { sync.calls = append(sync.calls, "release") }
+	w.Progress(p)
+	w.Close()
+	if got := strings.Join(sync.calls, ", "); got != "release" {
+		t.Fatalf("dry run calls = %s", got)
+	}
+}
+
+func TestUnmatchedReportStillReleasesTheSync(t *testing.T) {
+	s, _ := openStore(t)
+	sync := &fakeCollections{}
+	w := New(found(), one(fakeLookup{}, &shelfWriter{}), s, false, sync)
+	p := progress(100, "Finished")
+	p.Release = func() { sync.calls = append(sync.calls, "release") }
+	w.Progress(p)
+	w.Close()
+	if got := strings.Join(sync.calls, ", "); got != "release" {
+		t.Fatalf("calls = %s", got)
+	}
+}
+
+type fakeCollections struct{ calls []string }
+
+func (f *fakeCollections) Moved(_ context.Context, _ string, id int, read bool) {
+	f.calls = append(f.calls, fmt.Sprintf("moved %d %s", id, map[bool]string{true: "read", false: "reading"}[read]))
+}
+func (f *fakeCollections) Soon() { f.calls = append(f.calls, "soon") }
+
+// shelfWriter reports moving the book, as Reconcile does.
+type shelfWriter struct{}
+
+func (shelfWriter) Reconcile(context.Context, hardcover.Want, bool) ([]string, error) {
+	return []string{"set status to read", "update the read"}, nil
 }

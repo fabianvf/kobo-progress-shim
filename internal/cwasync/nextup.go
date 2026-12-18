@@ -27,18 +27,17 @@ const (
 // Read downloads it as usual. Each book is added once, so one the reader takes
 // off isn't put back. lib is read again after an add, for the collections and
 // downloads that follow.
-func (s *Syncer) nextUp(ctx context.Context, a Account, lib *hardcover.Library) (ids []int, on bool, err error) {
+func (s *Syncer) nextUp(ctx context.Context, a Account, lib *hardcover.Library) (ids []int, series []hardcover.Series, on bool, err error) {
 	if on, err = s.books.NextUp(ctx, a.Key); err != nil || !on {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-	series, err := a.Hardcover.Series(ctx)
-	if err != nil {
-		return nil, true, err
+	if series, err = a.Hardcover.Series(ctx); err != nil {
+		return nil, nil, true, err
 	}
 	ids = nextInSeries(series, lib.Status, time.Now().UTC().Format(time.DateOnly))
 	added, err := s.books.NextUpAdded(ctx, a.Key)
 	if err != nil {
-		return nil, true, err
+		return nil, nil, true, err
 	}
 	titles := map[int]string{}
 	for _, sr := range series {
@@ -56,20 +55,20 @@ func (s *Syncer) nextUp(ctx context.Context, a Account, lib *hardcover.Library) 
 			continue
 		}
 		if err := a.Hardcover.WantToRead(ctx, id); err != nil {
-			return nil, true, err
+			return nil, nil, true, err
 		}
 		if err := s.books.AddNextUp(ctx, a.Key, id); err != nil {
-			return nil, true, err
+			return nil, nil, true, err
 		}
 		changed = true
 		s.note(ctx, a, fmt.Sprintf("added %s to Want to Read on Hardcover, next up (Hardcover book %d)", titles[id], id))
 	}
 	if changed {
 		if *lib, err = a.Hardcover.Library(ctx); err != nil {
-			return nil, true, err
+			return nil, nil, true, err
 		}
 	}
-	return ids, true, nil
+	return ids, series, true, nil
 }
 
 // split is a part of one book sold separately, like "Elantris (2 of 2)", which

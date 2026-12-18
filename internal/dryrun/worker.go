@@ -61,10 +61,21 @@ type Worker struct {
 	reports chan any
 	synced  chan any
 	done    sync.WaitGroup
+	// collections is the CWA sync, nil when it's off.
+	collections Collections
 }
 
-func New(kobo Store, accounts Accounts, books *store.Store, dryRun bool) *Worker {
-	w := &Worker{kobo: kobo, accounts: accounts, dryRun: dryRun, books: books, reports: make(chan any, queueSize), synced: make(chan any, queueSize)}
+// Collections is the CWA sync, which keeps the Kobo's collections.
+type Collections interface {
+	// Moved changes the collections at once for a book the Kobo just reported
+	// reading or read, before Hardcover hears, while the Kobo's sync waits.
+	Moved(ctx context.Context, user string, hardcoverID int, read bool)
+	// Soon asks for a full run shortly, once Hardcover has the change.
+	Soon()
+}
+
+func New(kobo Store, accounts Accounts, books *store.Store, dryRun bool, collections Collections) *Worker {
+	w := &Worker{kobo: kobo, accounts: accounts, dryRun: dryRun, books: books, collections: collections, reports: make(chan any, queueSize), synced: make(chan any, queueSize)}
 	w.done.Add(1)
 	go w.run()
 	return w
@@ -72,15 +83,21 @@ func New(kobo Store, accounts Accounts, books *store.Store, dryRun bool) *Worker
 
 // These never block. A dropped event only comes back when the Kobo next reports
 // that book, so a dropped sync entry is the cheap one to lose.
-func (w *Worker) Progress(p capture.Progress)     { submit(w.reports, p) }
+func (w *Worker) Progress(p capture.Progress) {
+	if !submit(w.reports, p) && p.Release != nil {
+		p.Release()
+	}
+}
 func (w *Worker) Rating(r capture.Rating)         { submit(w.reports, r) }
 func (w *Worker) SyncedBook(b capture.SyncedBook) { submit(w.synced, b) }
 
-func submit(queue chan any, item any) {
+func submit(queue chan any, item any) bool {
 	select {
 	case queue <- item:
+		return true
 	default:
 		log.Print("dryrun queue full, event dropped")
+		return false
 	}
 }
 
@@ -160,6 +177,9 @@ func (w *Worker) write(ctx context.Context, b *store.Book) error {
 	b.Pending = false
 	if !w.dryRun {
 		b.RatingWritten = b.Rating
+		if w.collections != nil && hardcover.MovesShelf(steps) {
+			w.collections.Soon()
+		}
 	}
 	if err := w.books.Put(ctx, *b); err != nil {
 		return err
@@ -178,6 +198,10 @@ func (w *Worker) handle(item any) {
 	var err error
 	switch v := item.(type) {
 	case capture.Progress:
+		if v.Release != nil {
+			v.Release = sync.OnceFunc(v.Release) // early when it can, and however it ends
+			defer v.Release()
+		}
 		err = w.handleProgress(ctx, v)
 	case capture.Rating:
 		err = w.handleRating(ctx, v)
@@ -223,7 +247,14 @@ func (w *Worker) handleProgress(ctx context.Context, p capture.Progress) error {
 	if err := w.books.Put(ctx, b); err != nil {
 		return err
 	}
-	if w.accounts(b.User).Writer != nil && b.Resolved() && b.Shelf != "" {
+	live := w.accounts(b.User).Writer != nil && b.Resolved() && b.Shelf != ""
+	if live && !w.dryRun && w.collections != nil {
+		w.collections.Moved(ctx, b.User, b.HardcoverID, b.Shelf == shelfRead)
+	}
+	if p.Release != nil {
+		p.Release() // the Kobo's sync can go on; Hardcover can take its time
+	}
+	if live {
 		return w.write(ctx, &b)
 	}
 	return w.record(ctx, b, detail)

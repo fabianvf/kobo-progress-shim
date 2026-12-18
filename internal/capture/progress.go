@@ -21,6 +21,10 @@ type Progress struct {
 	Source        string
 	LastModified  string
 	Headers       http.Header
+	// Release, when set, lets the reader's library sync go on. The observer
+	// calls it once it has done what the Kobo should see in this sync, and must
+	// call it however it finishes.
+	Release func()
 }
 
 // deviceHeaders keeps everything the device sent, as CWA does when it forwards a
@@ -192,13 +196,23 @@ func (r *Recorder) observe(exchange *Exchange) {
 			log.Printf("observer failed: %T", recovered)
 		}
 	}()
+	release := exchange.release
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	if r.Observer == nil {
 		return
 	}
 	for _, b := range syncedBooksFrom(exchange) {
 		r.Observer.SyncedBook(b)
 	}
-	for _, p := range progressFrom(exchange) {
+	reports := progressFrom(exchange)
+	for i, p := range reports {
+		if i == len(reports)-1 { // the observer handles them in order
+			p.Release, release = release, nil
+		}
 		r.Observer.Progress(p)
 	}
 	if rating, ok := ratingFrom(exchange); ok {

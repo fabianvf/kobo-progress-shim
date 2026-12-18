@@ -52,11 +52,16 @@ func main() {
 		// Anything but an explicit false stays dry, because a live write publishes.
 		dryRun := os.Getenv("DRY_RUN") != "false"
 		log.Printf("dry run: %v", dryRun)
-		worker := dryrun.New(kobostore.New(), byUser, books, dryRun)
+		collections := startSync(upstream, books, registry, clients, dryRun)
+		worker := dryrun.New(kobostore.New(), byUser, books, dryRun, collections)
 		defer worker.Close()
 		recorder.Observer = worker
+		if collections != nil && !dryRun {
+			// The Kobo's library sync waits up to this long for a book it just
+			// reported, so a finished book changes collections in that sync.
+			recorder.Gate = capture.NewGate(4 * time.Second)
+		}
 		activity.Register(admin, books, dryRun)
-		startSync(upstream, books, registry, clients, dryRun)
 	}
 
 	go func() {

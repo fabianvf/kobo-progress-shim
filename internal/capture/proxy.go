@@ -55,6 +55,11 @@ func NewProxy(upstream *url.URL, recorder *Recorder) http.Handler {
 			}{io.TeeReader(r.Body, exchange.RequestBody), r.Body}
 		}
 
+		// Held only between the Kobo's own requests: a state PUT is passed on at
+		// once, and a library sync waits at most the Gate's limit.
+		recorder.Gate.gateWait(r.Context(), r.Method, r.RequestURI)
+		exchange.release = recorder.Gate.gateOpen(r.Method, r.RequestURI)
+
 		recording := &recordingWriter{ResponseWriter: w, exchange: exchange}
 		defer func() {
 			exchange.Duration = time.Since(start)

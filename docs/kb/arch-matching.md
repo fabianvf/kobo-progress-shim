@@ -75,6 +75,14 @@ Only DRY_RUN=false writes. Anything else stays dry, because a live write publish
 to a public profile. Switching to live doesn't replay earlier dry-run progress: only
 a book's next report or a hand-chosen match sends anything.
 
+A report's Release lets the reader's held library sync go on (arch-capture). The
+worker calls the CWA sync's Moved for a resolved book with a shelf before it, and
+the Hardcover write after it, so the Kobo never waits on Hardcover. It's released
+however handling ends, and a dropped report releases at once. After a live write
+whose steps put the book on a shelf or change its status, it asks the sync for a
+full run (Soon). hardcover.MovesShelf reads Reconcile's step text ("add to shelf
+as", "set status to"), so rewording those steps quietly stops that run.
+
 Reports and sync entries have separate queues, because a dropped report only comes
 back when that book is next read. A book is marked pending before its write, so a
 restart in between retries it.

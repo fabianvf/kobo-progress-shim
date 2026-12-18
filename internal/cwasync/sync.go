@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/fabianvf/kobo-progress-shim/internal/dryrun"
@@ -91,10 +93,82 @@ type Syncer struct {
 	dryRun   bool
 	pause    time.Duration // between CWA calls, to stay out of the Kobo's way
 	setupURL string        // named in the notice when Hardcover refuses a key
+	soon     chan struct{} // asks Run for an early sync, see Soon
+	soonWait time.Duration // how long Run waits after Soon
+	// running is held by a run and by Moved, which both change collections.
+	running sync.Mutex
+	last    map[string]*lastRun // by account key, guarded by running
+}
+
+// lastRun is what Moved needs from an account's last full run.
+type lastRun struct {
+	account     Account
+	lib         hardcover.Library // Status is Moved's own copy
+	series      []hardcover.Series
+	byHardcover map[int][]string
+	nextOn      bool
+}
+
+func (s *Syncer) remember(a Account, lib hardcover.Library, series []hardcover.Series, byHardcover map[int][]string, nextOn bool) {
+	lib.Status = maps.Clone(lib.Status)
+	if s.last == nil {
+		s.last = map[string]*lastRun{}
+	}
+	s.last[a.Key] = &lastRun{account: a, lib: lib, series: series, byHardcover: byHardcover, nextOn: nextOn}
+}
+
+// Moved changes the Kobo's collections at once for a book the Kobo just
+// reported reading or read, while its sync waits at the proxy, so the book
+// moves between collections in the sync that reported it. It works from the
+// last full run and what the Kobo said, without asking Hardcover, and changes
+// only collections whose books differ. The full run that follows the Hardcover
+// write puts right anything it missed, like a next book not on a shelf yet.
+// While a full run is going it does nothing, since the Kobo's wait is short.
+func (s *Syncer) Moved(ctx context.Context, user string, hardcoverID int, read bool) {
+	if s.dryRun || !s.running.TryLock() {
+		return
+	}
+	defer s.running.Unlock()
+	last := s.last[user]
+	if last == nil {
+		return
+	}
+	status, was := statusReadingID, last.lib.Status[hardcoverID]
+	if read {
+		status = hardcover.StatusRead
+	}
+	if was == status || was == hardcover.StatusRead { // a re-read stays read, as on Hardcover
+		return
+	}
+	start := time.Now()
+	last.lib.Status[hardcoverID] = status
+	var next []int
+	if last.nextOn {
+		next = nextInSeries(last.series, last.lib.Status, time.Now().UTC().Format(time.DateOnly))
+	}
+	if err := s.collections(ctx, last.account, desired(last.lib, last.byHardcover, next, last.nextOn), true); err != nil {
+		log.Printf("cwa sync %s: moving Hardcover book %d: %v", user, hardcoverID, err)
+		return
+	}
+	log.Printf("cwa sync %s: moved Hardcover book %d in the collections in %s", user, hardcoverID, time.Since(start).Round(time.Millisecond))
 }
 
 func New(cwa Library, shelves Shelves, wanted Downloader, books *store.Store, accounts func() []Account, dryRun bool) *Syncer {
-	return &Syncer{cwa: cwa, shelves: shelves, wanted: wanted, books: books, accounts: accounts, dryRun: dryRun, pause: 200 * time.Millisecond}
+	return &Syncer{cwa: cwa, shelves: shelves, wanted: wanted, books: books, accounts: accounts, dryRun: dryRun, pause: 200 * time.Millisecond, soon: make(chan struct{}, 1), soonWait: soonDelay}
+}
+
+// soonDelay is how long Run waits after Soon, so books one Kobo sync reports
+// together go in one run.
+const soonDelay = 10 * time.Second
+
+// Soon asks Run to sync shortly, out of turn, because the Kobo moved a book to
+// another Hardcover shelf and its collections would otherwise lag by up to an
+// interval. It never blocks, and asks made while one is waiting are one.
+func (s *Syncer) Soon() {
+	select {
+	case s.soon <- struct{}{}:
+	default:
+	}
 }
 
 // WithSetup names the setup page in the collection a reader gets when their
@@ -104,7 +178,8 @@ func (s *Syncer) WithSetup(url string) *Syncer {
 	return s
 }
 
-// Run syncs after delay and then every interval until ctx ends.
+// Run syncs after delay and then every interval until ctx ends, and soonDelay
+// after a Soon. An early run restarts the interval.
 func (s *Syncer) Run(ctx context.Context, delay, interval time.Duration) {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
@@ -113,6 +188,12 @@ func (s *Syncer) Run(ctx context.Context, delay, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		case <-s.soon:
+			if !timer.Stop() {
+				<-timer.C
+			}
+			timer.Reset(s.soonWait)
+			continue
 		}
 		s.Once(ctx)
 		timer.Reset(interval)
@@ -128,9 +209,11 @@ func (s *Syncer) Once(ctx context.Context) {
 	}()
 	for _, a := range s.accounts() {
 		runCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+		s.running.Lock()
 		if err := s.account(runCtx, a); err != nil {
 			log.Printf("cwa sync %s: %v", a.Key, err)
 		}
+		s.running.Unlock()
 		cancel()
 	}
 }
@@ -144,7 +227,7 @@ func (s *Syncer) account(ctx context.Context, a Account) error {
 	} else if err != nil {
 		return err
 	}
-	next, nextOn, err := s.nextUp(ctx, a, &lib)
+	next, series, nextOn, err := s.nextUp(ctx, a, &lib)
 	if err != nil {
 		return err
 	}
@@ -185,9 +268,10 @@ func (s *Syncer) account(ctx context.Context, a Account) error {
 			log.Printf("cwa sync %s: library list: %v", a.Key, err)
 		}
 	}
-	if err := s.collections(ctx, a, desired(lib, byHardcover, next, nextOn)); err != nil {
+	if err := s.collections(ctx, a, desired(lib, byHardcover, next, nextOn), false); err != nil {
 		return err
 	}
+	s.remember(a, lib, series, byHardcover, nextOn)
 	if s.wanted != nil {
 		return s.wanted.Want(ctx, a.Key, lib, have)
 	}

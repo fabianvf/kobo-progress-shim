@@ -35,6 +35,9 @@ type Exchange struct {
 	ResponseBody   *cappedBuffer
 	RequestSize    int64
 	ResponseSize   int64
+	// release ends the Gate's hold a state PUT opened, nil if none. Whoever
+	// ends up with the exchange calls it, down to the worker for a report.
+	release func()
 }
 
 // Record is the redacted form written to the capture file.
@@ -67,6 +70,9 @@ type Recorder struct {
 
 	// Observer is optional. Set it before traffic starts.
 	Observer Observer
+	// Gate is optional, and only useful with an Observer that releases
+	// Progress. Set it before traffic starts.
+	Gate *Gate
 }
 
 // NewRecorder never fails: an unwritable path only loses the capture.
@@ -92,6 +98,9 @@ func (r *Recorder) Record(exchange *Exchange) {
 	case r.queue <- exchange:
 	default:
 		log.Printf("capture queue full, %d exchanges dropped", r.dropped.Add(1))
+		if exchange.release != nil {
+			exchange.release()
+		}
 	}
 }
 

@@ -115,7 +115,11 @@ func desired(lib hardcover.Library, byHardcover map[int][]string, next []int, ne
 // collections keeps one Kobo collection per Hardcover shelf and list. It only
 // changes what it added itself, so a book someone adds by hand on the Kobo stays,
 // and a collection deleted on the Kobo is made again on the next run.
-func (s *Syncer) collections(ctx context.Context, a Account, wanted []wantCollection) error {
+//
+// quick, for Moved, only changes the books of collections that already exist,
+// skipping the rename that checks each is still there, and leaves making and
+// deleting collections to the full run.
+func (s *Syncer) collections(ctx context.Context, a Account, wanted []wantCollection, quick bool) error {
 	have, err := s.books.Collections(ctx, a.Key)
 	if err != nil {
 		return err
@@ -127,12 +131,24 @@ func (s *Syncer) collections(ctx context.Context, a Account, wanted []wantCollec
 	for _, want := range wanted {
 		c, ok := saved[want.key]
 		delete(saved, want.key)
+		if quick {
+			if !ok || c.TagID == "" || c.TagID == dryTag {
+				continue
+			}
+			if err := s.change(ctx, a, c, want); err != nil {
+				return err
+			}
+			continue
+		}
 		if (!ok || c.TagID == "" || c.TagID == dryTag) && len(want.items) == 0 {
 			continue // an empty collection isn't made until it has a book
 		}
 		if err := s.keep(ctx, a, c, ok, want); err != nil {
 			return err
 		}
+	}
+	if quick {
+		return nil
 	}
 	for _, gone := range saved { // a list deleted on Hardcover
 		if !s.dryRun && gone.TagID != "" && gone.TagID != dryTag {
@@ -188,6 +204,11 @@ func (s *Syncer) keep(ctx context.Context, a Account, c store.Collection, ok boo
 		return err
 	}
 	c.Name = want.name
+	return s.change(ctx, a, c, want)
+}
+
+// change adds and removes books so the collection holds want's.
+func (s *Syncer) change(ctx context.Context, a Account, c store.Collection, want wantCollection) error {
 	add, remove := diff(c.Items, want.items)
 	if len(add) == 0 && len(remove) == 0 {
 		return s.books.PutCollection(ctx, a.Key, c)
@@ -205,10 +226,25 @@ func (s *Syncer) keep(ctx context.Context, a Account, c store.Collection, ok boo
 		} else if err != nil {
 			return err
 		}
+		if err := s.touch(ctx, a, c.TagID, want.name); err != nil {
+			return err
+		}
 	}
 	c.Items = want.items
 	s.note(ctx, a, fmt.Sprintf("collection %s: %d added, %d removed", want.name, len(add), len(remove)))
 	return s.books.PutCollection(ctx, a.Key, c)
+}
+
+// touch makes CWA send the collection to the Kobo again. CWA's removal deletes
+// the shelf's links without changing the shelf, and the Kobo sync only sends a
+// shelf modified since the device's last sync or holding a newly added book, so
+// a removal alone never reaches the Kobo. Renaming does change the shelf, but
+// only to a different name, so it's renamed away and back.
+func (s *Syncer) touch(ctx context.Context, a Account, tagID, name string) error {
+	if err := s.cwa.RenameTag(ctx, a.KoboToken, tagID, name+" "); err != nil {
+		return err
+	}
+	return s.cwa.RenameTag(ctx, a.KoboToken, tagID, name)
 }
 
 // create makes the collection. For an account the shim set up, the shelf is made

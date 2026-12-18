@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
 	"github.com/fabianvf/kobo-progress-shim/internal/match"
@@ -514,5 +515,89 @@ func TestCollectionsMadeBeforeTheLoginGetMarked(t *testing.T) {
 	slices.Sort(shelves.marked)
 	if strings.Join(shelves.marked, ",") != "Hardcover,Read,Want to Read" || len(shelves.created) != 0 {
 		t.Fatalf("marked %v, created %v", shelves.marked, shelves.created)
+	}
+}
+
+// CWA drops a book from a shelf without changing the shelf, so the Kobo is only
+// sent the shorter collection if the shelf is renamed away and back.
+func TestRemovalTouchesTheCollection(t *testing.T) {
+	s, lib, hc, _ := setup(t)
+	ctx := context.Background()
+	hc.lists = []hardcover.List{{ID: 7, Name: "Dresden", BookIDs: []int{1, 3}}}
+	syncer(lib, s, hc, false).Once(ctx)
+	hc.lists = []hardcover.List{{ID: 7, Name: "Dresden", BookIDs: []int{1}}}
+	lib.calls = nil
+	syncer(lib, s, hc, false).Once(ctx)
+	i := slices.Index(lib.calls, "remove Dresden")
+	if i < 0 || i+2 >= len(lib.calls) || lib.calls[i+1] != "rename Dresden " || lib.calls[i+2] != "rename Dresden" {
+		t.Fatalf("calls = %v", lib.calls)
+	}
+	if lib.names["tag-Dresden"] != "Dresden" || len(lib.tags["tag-Dresden"]) != 1 {
+		t.Fatalf("Dresden = %q %v", lib.names["tag-Dresden"], lib.tags["tag-Dresden"])
+	}
+}
+
+func TestSoonRunsEarly(t *testing.T) {
+	s, lib, hc, _ := setup(t)
+	sync := syncer(lib, s, hc, false)
+	sync.soonWait = 10 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { sync.Run(ctx, time.Hour, time.Hour); close(done) }()
+	sync.Soon()
+	sync.Soon() // a second ask while one waits is the same run
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if got, _ := s.Collections(context.Background(), me); len(got) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Soon didn't run a sync")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
+// A book the Kobo just finished moves between collections at once, from the
+// last run, touching only the collections that changed.
+func TestMovedChangesOnlyWhatMoved(t *testing.T) {
+	s, lib, hc, _ := setup(t)
+	ctx := context.Background()
+	sync := syncer(lib, s, hc, false)
+	sync.Moved(ctx, me, 3, true) // before any run there's nothing to go on
+	if len(lib.calls) != 0 {
+		t.Fatalf("calls before a run = %v", lib.calls)
+	}
+	sync.Once(ctx)
+	lib.calls = nil
+	sync.Moved(ctx, me, 3, true)
+	if got := strings.Join(lib.calls, ", "); got != "remove Want to Read, rename Want to Read , rename Want to Read, add Read" {
+		t.Fatalf("calls = %s", got)
+	}
+	if got := lib.tags["tag-Read"]; !slices.Contains(got, "u-unread") {
+		t.Fatalf("Read = %v", got)
+	}
+	if got := lib.tags["tag-Want to Read"]; slices.Contains(got, "u-unread") {
+		t.Fatalf("Want to Read = %v", got)
+	}
+
+	// Reading a book already read is a re-read, which stays read, and a book
+	// reported where it already is changes nothing.
+	lib.calls = nil
+	sync.Moved(ctx, me, 1, false)
+	sync.Moved(ctx, me, 3, true)
+	if len(lib.calls) != 0 {
+		t.Fatalf("calls = %v", lib.calls)
+	}
+
+	// A full run going on means the full run will see to it.
+	sync.running.Lock()
+	sync.Moved(ctx, me, 2, false)
+	sync.running.Unlock()
+	if len(lib.calls) != 0 {
+		t.Fatalf("calls during a run = %v", lib.calls)
 	}
 }

@@ -53,7 +53,22 @@ one the sync added and the Kobo removed comes back only if it changes on Hardcov
 "Hardcover" holds every book on any shelf or list, which for a shelf-only account
 is everything on the device. A collection deleted on the Kobo is made again: each
 run renames every collection to its own name, the only way to ask CWA whether a
-shelf still exists, and a gone one is recreated.
+shelf still exists, and a gone one is recreated. A run that removes a book from
+a collection then renames it away and back, because CWA only resends a shelf the
+Kobo already has when the shelf changed (see GOTCHA).
+
+A book the Kobo reports reading or read changes the collections at once
+(Syncer.Moved), while the proxy holds that reader's library sync (arch-capture's
+Gate), so it moves in the sync that reported it. Moved works from the last full
+run plus the Kobo's word, never asking Hardcover, which is what keeps it inside
+the hold: it recomputes Next Up from the cached series and only changes
+collections that already exist and whose books differ, without the rename probe.
+A re-read of a read book stays read, as on Hardcover. It does nothing in dry run,
+before the first run, or while a run holds the lock, since a run can take minutes
+and the hold is 4 seconds. Then, once the worker's Hardcover write moves the book,
+a full run follows 10 seconds later (Syncer.Soon) to put right whatever Moved
+couldn't, like putting the next book on Want to Read. Asks while one waits are
+one run.
 
 When Hardcover refuses a reader's key, the run stops before anything else and
 gives their Kobo an empty collection named "Hardcover key expired, see <setup
@@ -137,6 +152,15 @@ local password works alongside OAuth. Their CWA user has no password-change role
 for the same reason.
 
 ## GOTCHA
+
+CWA's Kobo tag removal (HandleTagRemoveItem, cps/kobo.py v4.0.8) deletes the
+book's shelf link without changing the shelf row, so shelf.last_modified stays
+put, and the Kobo sync only resends a shelf whose last_modified or a link's
+date_added is newer than the device's token. A run that only removes never
+reaches the Kobo. Arm of the Sphinx stayed in Fabian's Next Up for days after
+the shelf dropped it (seen 2026-12-18, shelf last modified 2026-11-11). A rename
+to the same name doesn't help either: SQLAlchemy writes nothing for an unchanged
+value, which is why touch renames to the name plus a space and back.
 
 CWA's edit-user form sets every role, sidebar and Kobo setting from what's
 posted, so an unchecked box that isn't sent is turned off, admin included.
