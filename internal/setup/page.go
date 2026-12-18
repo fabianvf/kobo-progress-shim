@@ -61,8 +61,9 @@ func New(identity Identity, registry *accounts.Registry, hc Hardcover, cwa CWA, 
 
 // newKeyURL opens Hardcover's New API Key form with only the scopes the shim
 // uses ticked: the profile name, the library and lists to read, the catalog to
-// match against, and the library to write progress to.
-const newKeyURL = "https://hardcover.app/account/api/keys/new?scope=read:me:content+read:library+read:lists+read:catalog+write:library"
+// match against, the library to write progress to, and lists to write the
+// private list of books to borrow from a public library.
+const newKeyURL = "https://hardcover.app/account/api/keys/new?scope=read:me:content+read:library+read:lists+read:catalog+write:library+write:lists"
 
 var page = template.Must(template.New("setup").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

@@ -74,6 +74,16 @@ func (c *Client) query(ctx context.Context, query string, vars map[string]any, o
 	if resp.StatusCode == http.StatusUnauthorized {
 		return ErrRejected
 	}
+	if resp.StatusCode == http.StatusForbidden {
+		// A key without a scope the call needs, such as write:lists, answers
+		// {"error":"insufficient_scope","error_description":"Missing scopes: ..."}.
+		var refused struct {
+			Description string `json:"error_description"`
+		}
+		if json.Unmarshal(data, &refused) == nil && refused.Description != "" {
+			return fmt.Errorf("hardcover: status 403, %.100s", refused.Description)
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("hardcover: status %d", resp.StatusCode)
 	}

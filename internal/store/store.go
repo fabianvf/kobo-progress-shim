@@ -98,6 +98,15 @@ CREATE TABLE IF NOT EXISTS next_up_added (
 	user TEXT NOT NULL,
 	hardcover_id INTEGER NOT NULL,
 	PRIMARY KEY (user, hardcover_id)
+);
+CREATE TABLE IF NOT EXISTS library_list (
+	user TEXT PRIMARY KEY,
+	list_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS library_list_added (
+	user TEXT NOT NULL,
+	hardcover_id INTEGER NOT NULL,
+	PRIMARY KEY (user, hardcover_id)
 );`
 
 // Before accounts, books were keyed by entitlement id alone. Their rows move
@@ -436,6 +445,56 @@ func (s *Store) NextUpAdded(ctx context.Context, user string) (map[int]bool, err
 
 func (s *Store) AddNextUp(ctx context.Context, user string, hardcoverID int) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO next_up_added (user, hardcover_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, user, hardcoverID)
+	return err
+}
+
+// LibraryList returns the id of the Hardcover list the sync keeps of books to
+// borrow from a public library, 0 before it's made, and the books it put there.
+func (s *Store) LibraryList(ctx context.Context, user string) (int, map[int]bool, error) {
+	var id int
+	err := s.db.QueryRowContext(ctx, `SELECT list_id FROM library_list WHERE user = ?`, user).Scan(&id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT hardcover_id FROM library_list_added WHERE user = ?`, user)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	added := map[int]bool{}
+	for rows.Next() {
+		var b int
+		if err := rows.Scan(&b); err != nil {
+			return 0, nil, err
+		}
+		added[b] = true
+	}
+	return id, added, rows.Err()
+}
+
+// SetLibraryList saves the list's id. Saving 0 forgets the list and the books
+// the sync put on it, for a list the reader deleted.
+func (s *Store) SetLibraryList(ctx context.Context, user string, listID int) error {
+	if listID == 0 {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM library_list_added WHERE user = ?`, user); err != nil {
+			return err
+		}
+		_, err := s.db.ExecContext(ctx, `DELETE FROM library_list WHERE user = ?`, user)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO library_list (user, list_id) VALUES (?, ?)
+		ON CONFLICT (user) DO UPDATE SET list_id = excluded.list_id`, user, listID)
+	return err
+}
+
+// MarkLibraryList records that the sync put a book on the list, or, with added
+// false, that it took it off.
+func (s *Store) MarkLibraryList(ctx context.Context, user string, hardcoverID int, added bool) error {
+	query := `DELETE FROM library_list_added WHERE user = ? AND hardcover_id = ?`
+	if added {
+		query = `INSERT INTO library_list_added (user, hardcover_id) VALUES (?, ?) ON CONFLICT DO NOTHING`
+	}
+	_, err := s.db.ExecContext(ctx, query, user, hardcoverID)
 	return err
 }
 

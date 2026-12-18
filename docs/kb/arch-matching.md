@@ -47,8 +47,11 @@ Books are saved per user, keyed by accounts.Key and entitlement id. A book whose
 Kobo no account claims is saved but gets no Hardcover client. See arch-cwa-sync.
 
 The store also holds the CWA sync's state, its collections, Want to Read requests,
-setup accounts, sealed, and the next-up switch with the books it added. Those are
-arch-cwa-sync's, as is hardcover.Series and WantToRead, which only next up uses.
+setup accounts, sealed, the next-up switch with the books it added, and the
+library list's id with the books the sync put on it. Those are arch-cwa-sync's,
+as are hardcover.Series and WantToRead, which only next up uses, and the list
+writes in hardcover/lists.go and the lists' privacy and entry ids Library reads,
+which only the library list uses.
 
 A sync entry only clears an unresolved book's outcome when its title, authors or
 ISBN changed. The Kobo resends every book on a full sync, and clearing on each one
@@ -111,6 +114,9 @@ that, unconfirmed. A 429 is treated as a failed write and retried in 5 minutes.
 A key Hardcover refuses gets 401 and "Invalid or expired token", which the client
 returns as ErrRejected. Personal keys can expire, and the API has no way to ask
 when, so the setup page checks the reader's key on each visit and says so.
+A key missing a scope the call needs gets 403 insufficient_scope, "Missing
+scopes: write:lists" (Fabian's key, 2026-12-17). That isn't ErrRejected: the key
+works for everything else, so it must not raise the expired-key notice.
 
 The od_ prefix in ExternalIds doesn't mean a book came from Libby. Store books
 have them too, and some Libby books don't.

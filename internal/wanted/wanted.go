@@ -30,6 +30,12 @@ const (
 
 const retryAfter = 7 * 24 * time.Hour
 
+// stalledAfter is how long a book may sit Wanted in LazyLibrarian, with nothing
+// snatched, before it counts as one the indexer doesn't have. LazyLibrarian
+// searches every 6 hours and logs a miss only below INFO, so time is the only
+// sign of it.
+const stalledAfter = 14 * 24 * time.Hour
+
 // maxFailures is how many runs in a row a book may fail before it's saved as
 // not found, and so tried weekly instead of hourly.
 const maxFailures = 3
@@ -97,6 +103,71 @@ func (d *Downloader) Want(ctx context.Context, user string, lib hardcover.Librar
 		return fmt.Errorf("wanted: %d of %d books failed, will retry", failed, len(ids))
 	}
 	return nil
+}
+
+// Stalled returns the books on Want to Read that LazyLibrarian has had Wanted
+// for stalledAfter with nothing snatched: ones its indexer doesn't seem to have.
+// have is the Hardcover ids of books the library already holds.
+func (d *Downloader) Stalled(ctx context.Context, lib hardcover.Library, have map[int]bool) ([]int, error) {
+	var ids []int
+	for id, status := range lib.Status {
+		if status == hardcover.StatusWantToRead && !have[id] {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	statuses, err := d.ll.Statuses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	for _, id := range ids {
+		r, ok, err := d.books.Request(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		llID := r.LLID
+		if llID == "" {
+			llID = r.WorkID
+		}
+		// Updated is when it was queued: a request that stays queued isn't saved again.
+		if ok && (r.State == stateQueued || r.State == stateHave) && llID != "" &&
+			statuses[llID] == "Wanted" && d.now().Sub(r.Updated) >= stalledAfter {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// Fetched returns which of ids LazyLibrarian has found: snatched, downloaded or
+// already had.
+func (d *Downloader) Fetched(ctx context.Context, ids []int) (map[int]bool, error) {
+	out := map[int]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	statuses, err := d.ll.Statuses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		r, ok, err := d.books.Request(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		llID := r.LLID
+		if llID == "" {
+			llID = r.WorkID
+		}
+		switch statuses[llID] {
+		case "Snatched", "Processed", "Have", "Open":
+			out[id] = ok && llID != ""
+		}
+	}
+	return out, nil
 }
 
 func (d *Downloader) request(ctx context.Context, user string, book hardcover.ShelfBook, statuses map[string]string) error {

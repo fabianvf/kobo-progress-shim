@@ -40,6 +40,10 @@ type Hardcover interface {
 	Library(ctx context.Context) (hardcover.Library, error)
 	Series(ctx context.Context) ([]hardcover.Series, error)
 	WantToRead(ctx context.Context, bookID int) error
+	CreatePrivateList(ctx context.Context, name, description string) (int, error)
+	MakeListPrivate(ctx context.Context, listID int) error
+	AddToList(ctx context.Context, listID, bookID int) error
+	RemoveFromList(ctx context.Context, entryID int) error
 }
 
 type Library interface {
@@ -62,6 +66,8 @@ type Shelves interface {
 // Downloader requests what a user wants to read that the library lacks.
 type Downloader interface {
 	Want(ctx context.Context, user string, lib hardcover.Library, have map[int]bool) error
+	Stalled(ctx context.Context, lib hardcover.Library, have map[int]bool) ([]int, error)
+	Fetched(ctx context.Context, ids []int) (map[int]bool, error)
 }
 
 // Account is one user the sync runs for. Only an account with a Kobo token can
@@ -170,6 +176,13 @@ func (s *Syncer) account(ctx context.Context, a Account) error {
 		}
 		if err := s.progress(ctx, a, b, lib); err != nil {
 			return err
+		}
+	}
+	if s.wanted != nil {
+		// A key without the write:lists scope can't keep the list, which
+		// shouldn't stop the rest.
+		if err := s.libraryList(ctx, a, &lib, have, next); err != nil {
+			log.Printf("cwa sync %s: library list: %v", a.Key, err)
 		}
 	}
 	if err := s.collections(ctx, a, desired(lib, byHardcover, next, nextOn)); err != nil {

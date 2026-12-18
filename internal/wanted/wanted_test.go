@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -284,5 +285,36 @@ func TestWipedLazyLibrarianIsAskedAgain(t *testing.T) {
 	d.Want(context.Background(), "me", library(red), nil)
 	if len(ll.queued) != 2 {
 		t.Fatalf("asked again while LazyLibrarian still has it: %v", ll.queued)
+	}
+}
+
+func TestStalledIsWantedTwoWeeksWithNothingSnatched(t *testing.T) {
+	s := setup(t)
+	ll := &fakeLL{statuses: map[string]string{}}
+	d := New(fakeWorks{}, ll, s, true, false)
+	now := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return now }
+	ctx := context.Background()
+	lib := library(red, carl)
+	d.Want(ctx, "me", lib, nil)
+
+	now = now.Add(13 * 24 * time.Hour)
+	d.Want(ctx, "me", lib, nil) // still queued, so not saved again
+	if got, _ := d.Stalled(ctx, lib, nil); len(got) != 0 {
+		t.Fatalf("stalled after 13 days: %v", got)
+	}
+	now = now.Add(2 * 24 * time.Hour)
+	ll.statuses[strconv.Itoa(carl.ID)] = "Snatched"
+	got, err := d.Stalled(ctx, lib, nil)
+	if err != nil || !slices.Equal(got, []int{red.ID}) {
+		t.Fatalf("stalled = %v, %v", got, err)
+	}
+	// One the library has, or that left Want to Read, isn't.
+	if got, _ := d.Stalled(ctx, lib, map[int]bool{red.ID: true}); len(got) != 0 {
+		t.Fatalf("stalled with it in the library: %v", got)
+	}
+	lib.Status[red.ID] = 2
+	if got, _ := d.Stalled(ctx, lib, nil); len(got) != 0 {
+		t.Fatalf("stalled while reading: %v", got)
 	}
 }

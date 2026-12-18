@@ -21,7 +21,9 @@ type ShelfBook struct {
 type List struct {
 	ID      int
 	Name    string
+	Privacy int // Hardcover's privacy setting, PrivacyPrivate or another
 	BookIDs []int
+	Entries map[int]int // book id to its list_book id, which removing it takes
 }
 
 // Library is one user's shelves and lists.
@@ -83,7 +85,7 @@ func (c *Client) Library(ctx context.Context) (Library, error) {
 				status_id book { ` + book + ` }
 				user_book_reads(order_by: {id: desc}, limit: 1) { progress finished_at }
 			}
-			lists { id name list_books { book { ` + book + ` } } }
+			lists { id name privacy_setting_id list_books { id book { ` + book + ` } } }
 		}
 	}`
 	var out struct {
@@ -99,7 +101,9 @@ func (c *Client) Library(ctx context.Context) (Library, error) {
 			Lists []struct {
 				ID        int    `json:"id"`
 				Name      string `json:"name"`
+				Privacy   int    `json:"privacy_setting_id"`
 				ListBooks []struct {
+					ID   int       `json:"id"`
 					Book *bookJSON `json:"book"`
 				} `json:"list_books"`
 			} `json:"lists"`
@@ -121,12 +125,13 @@ func (c *Client) Library(ctx context.Context) (Library, error) {
 			}
 		}
 		for _, l := range me.Lists {
-			list := List{ID: l.ID, Name: l.Name}
+			list := List{ID: l.ID, Name: l.Name, Privacy: l.Privacy, Entries: map[int]int{}}
 			for _, lb := range l.ListBooks {
 				if lb.Book == nil {
 					continue
 				}
 				list.BookIDs = append(list.BookIDs, lb.Book.ID)
+				list.Entries[lb.Book.ID] = lb.ID
 				if _, ok := lib.Books[lb.Book.ID]; !ok {
 					lib.Books[lb.Book.ID] = lb.Book.shelfBook()
 				}

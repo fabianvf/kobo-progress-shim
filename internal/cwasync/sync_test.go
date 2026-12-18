@@ -3,7 +3,10 @@ package cwasync
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,6 +109,56 @@ type fakeHardcover struct {
 	series   []hardcover.Series
 	wanted   *[]int
 	rejected bool
+	own      *fakeLists // lists the sync makes, nil if the key can't
+}
+
+// fakeLists is the account's lists the sync can write, with every call made.
+type fakeLists struct {
+	lists []hardcover.List
+	calls []string
+	next  int
+}
+
+func (f fakeHardcover) CreatePrivateList(_ context.Context, name, _ string) (int, error) {
+	if f.own == nil {
+		return 0, errors.New("no write:lists")
+	}
+	f.own.next++
+	id := 900 + f.own.next
+	f.own.lists = append(f.own.lists, hardcover.List{ID: id, Name: name, Privacy: hardcover.PrivacyPrivate, Entries: map[int]int{}})
+	f.own.calls = append(f.own.calls, fmt.Sprintf("create %s", name))
+	return id, nil
+}
+func (f fakeHardcover) MakeListPrivate(_ context.Context, id int) error {
+	for i := range f.own.lists {
+		if f.own.lists[i].ID == id {
+			f.own.lists[i].Privacy = hardcover.PrivacyPrivate
+		}
+	}
+	f.own.calls = append(f.own.calls, fmt.Sprintf("private %d", id))
+	return nil
+}
+func (f fakeHardcover) AddToList(_ context.Context, list, book int) error {
+	for i := range f.own.lists {
+		if f.own.lists[i].ID == list {
+			f.own.lists[i].BookIDs = append(f.own.lists[i].BookIDs, book)
+			f.own.lists[i].Entries[book] = 5000 + book
+		}
+	}
+	f.own.calls = append(f.own.calls, fmt.Sprintf("add %d", book))
+	return nil
+}
+func (f fakeHardcover) RemoveFromList(_ context.Context, entry int) error {
+	for i := range f.own.lists {
+		for book, e := range f.own.lists[i].Entries {
+			if e == entry {
+				delete(f.own.lists[i].Entries, book)
+				f.own.lists[i].BookIDs = slices.DeleteFunc(f.own.lists[i].BookIDs, func(b int) bool { return b == book })
+			}
+		}
+	}
+	f.own.calls = append(f.own.calls, fmt.Sprintf("remove %d", entry-5000))
+	return nil
 }
 
 func (f fakeHardcover) Series(context.Context) ([]hardcover.Series, error) { return f.series, nil }
@@ -126,7 +179,14 @@ func (f fakeHardcover) Library(context.Context) (hardcover.Library, error) {
 	if f.rejected {
 		return hardcover.Library{}, hardcover.ErrRejected
 	}
-	return hardcover.Library{Status: f.statuses, Progress: f.progress, Lists: f.lists}, nil
+	lists := slices.Clone(f.lists)
+	if f.own != nil {
+		for _, l := range f.own.lists { // copies, as a fresh read would be
+			l.BookIDs, l.Entries = slices.Clone(l.BookIDs), maps.Clone(l.Entries)
+			lists = append(lists, l)
+		}
+	}
+	return hardcover.Library{Status: f.statuses, Progress: f.progress, Lists: lists}, nil
 }
 
 func syncer(lib *fakeLibrary, s *store.Store, hc fakeHardcover, dryRun bool) *Syncer {

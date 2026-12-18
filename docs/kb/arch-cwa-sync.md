@@ -74,6 +74,22 @@ to Read alone. The switch is in the store, not the account, because a configured
 account can't be changed from setup but should still be able to turn it on. Dry run
 logs what it would add and writes nothing.
 
+The library list is a private Hardcover list, "Check out from the library", of
+books to borrow from a public library because the downloads can't find them. A
+Want to Read book goes on once LazyLibrarian has had it Wanted for two weeks with
+nothing snatched (wanted.Stalled, timed from the request's Updated, which a
+request that stays queued never rewrites). It stays while it's on Want to Read,
+Currently Reading or Next Up, so a library loan moving it to reading doesn't
+take it off, and neither does it reaching CWA some other way, which may be a
+fake. It comes off when it's in none of those, or when LazyLibrarian finds it
+(Snatched, Processed, Have or Open). Like the collections, only what the sync
+added comes off, each book is added once so one the reader removes stays off,
+and a list deleted on Hardcover is made again when a book next stalls. A list
+found public is made private again. It needs write:lists, so a key without it
+logs "library list:" each run and the rest of the sync goes on. It runs only
+with downloads on, and before the collections, whose Kobo copy of the list it
+keeps in step.
+
 Progress goes to CWA only for a copy the Kobo has never opened, with no bookmark
 location. After that the Kobo owns its place in the book.
 
@@ -107,6 +123,17 @@ username, with a number added if CWA already has that name. Their CWA user has n
 because the shim needs that password to mark their shelves to sync.
 
 ## GOTCHA
+
+A Hardcover list's public field reads true even with privacy_setting_id 3,
+Private (2026-12-17). The setting is what counts; don't check public. Logged
+out, a private list's page still shows its name, but not its books (Fabian
+checked, 2026-12-17), so the name mustn't say anything the books would.
+
+LazyLibrarian logs a book search that found nothing below INFO, so a Wanted book
+the indexer lacks looks the same as one still being searched: "found 0 books"
+every 6 hours. It searches author and title together, so a release named without
+the author, like NZBgeek's "A.Desolation.Called.Peace", is never returned.
+Fabian grabs those by hand on purpose, since they're more likely fakes.
 
 Read status in CWA is per user, and its Kobo sync reads only that user's status.
 An admin can't set it for someone else: the web toggle and "mark selected" write
@@ -204,6 +231,10 @@ add nothing against the one remaining risk, a stolen Access session.
 All of a user's Want to Read is downloaded with no approval, 2026-11-03, Fabian's
 call: ebooks are small and storage isn't a concern.
 
+The library list is a private Hardcover list, 2026-12-17, Fabian's call, which
+put write:lists in the setup page's key link. Readers with older keys keep
+working without it.
+
 Next up marks Want to Read rather than keeping its own Hardcover list, 2026-11-11,
 Fabian's call. A list would need the write:lists scope and so a new key for
 everyone, and the Want to Read route gets the download for free. A Kobo collection
@@ -221,6 +252,12 @@ deleted the user.
 A read-only run of the next-up selection on Fabian's Hardcover, 2026-11-11, found
 36 series and 24 next books, 13 already on Want to Read, all plausible once splits
 were dropped. Nothing was written.
+
+On 2026-12-17 insert_list with privacy 3, insert_list_book, delete_list_book and
+update_list were run by hand on a throwaway private list on Fabian's Hardcover,
+with the result shapes lists.go reads. Not yet seen live: the sync keeping the
+library list, and whether Fabian's sealed key has write:lists (its hash differs
+from the .env key's, which does).
 
 Not yet seen live: next up adding to Want to Read, the Kobo applying a Finished or
 a collection on its next sync, whether it reports a Finished back, whether a Kobo deletes a downloaded book when

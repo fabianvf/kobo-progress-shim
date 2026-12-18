@@ -3,6 +3,7 @@ package hardcover
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -358,5 +359,19 @@ func TestNoPageCountStillSetsStatus(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(done, "; "), "no page count") {
 		t.Errorf("done = %v", done)
+	}
+}
+
+func TestMissingScopeSaysWhich(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"error":"insufficient_scope","error_description":"Missing scopes: write:lists","scope":"write:lists"}`))
+	}))
+	defer srv.Close()
+	c := New("k")
+	c.endpoint = srv.URL
+	_, err := c.CreatePrivateList(context.Background(), "x", "")
+	if err == nil || !strings.Contains(err.Error(), "Missing scopes: write:lists") || errors.Is(err, ErrRejected) {
+		t.Fatalf("err = %v", err)
 	}
 }
