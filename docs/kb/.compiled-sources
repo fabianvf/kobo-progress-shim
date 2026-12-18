@@ -37,7 +37,7 @@ file internal/capture/redact.go
 sha256 ff6e5594d157a764d199cc321744662523c20b0b5cb93e796b3e632c62d8750c
 end internal/capture/redact.go
 file internal/cwasync/collections.go
-sha256 a023656619de72ff3f7dea276646f83c0540070883b0b6d1f09457df2c808656
+sha256 254158ccac117a4ad9cd341de76a484b9a0297db7a92d5ebfcb4da632f25fc9c
 end internal/cwasync/collections.go
 file internal/cwasync/cwa.go
 sha256 8b506ed237cecc7df60cf35e93f887e11a264312e47463f8fd4c91e2e2a89039
@@ -49,7 +49,7 @@ file internal/cwasync/nextup.go
 sha256 1a687af1af3350fa6e68609cbbeffcf185af71184abf46d8c93366430e96869b
 end internal/cwasync/nextup.go
 file internal/cwasync/sync.go
-sha256 b16e10f4a6e7e6f519ce4f43c6dcaee1bf220e46fd5c4bfacae189ef227037e4
+sha256 4d4e0c6f4ede932e79af9b2f673887b1d5b999ec2aab14ffef7c56a801baabb2
 end internal/cwasync/sync.go
 file internal/cwasync/web.go
 sha256 06c278e9863bf877caae54186758770b2afebcc5623326a508c92661c64fdce6

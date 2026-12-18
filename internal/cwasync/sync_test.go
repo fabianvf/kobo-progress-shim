@@ -601,3 +601,27 @@ func TestMovedChangesOnlyWhatMoved(t *testing.T) {
 		t.Fatalf("calls during a run = %v", lib.calls)
 	}
 }
+
+// A restarted shim resends every collection once, for removals the Kobo never
+// heard of, and after that only checks each is there.
+func TestFirstRunResendsEveryCollection(t *testing.T) {
+	s, lib, hc, _ := setup(t)
+	ctx := context.Background()
+	syncer(lib, s, hc, false).Once(ctx) // made by an earlier process
+	restarted := syncer(lib, s, hc, false)
+	lib.calls = nil
+	restarted.Once(ctx)
+	if !slices.Contains(lib.calls, "rename Want to Read ") || !slices.Contains(lib.calls, "rename Hardcover ") {
+		t.Fatalf("first run calls = %v", lib.calls)
+	}
+	if lib.names["tag-Want to Read"] != "Want to Read" {
+		t.Fatalf("left renamed: %v", lib.names)
+	}
+	lib.calls = nil
+	restarted.Once(ctx)
+	for _, c := range lib.calls {
+		if strings.HasSuffix(c, " ") {
+			t.Fatalf("second run calls = %v", lib.calls)
+		}
+	}
+}

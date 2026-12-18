@@ -150,6 +150,10 @@ func (s *Syncer) collections(ctx context.Context, a Account, wanted []wantCollec
 	if quick {
 		return nil
 	}
+	if s.started == nil {
+		s.started = map[string]bool{}
+	}
+	s.started[a.Key] = true
 	for _, gone := range saved { // a list deleted on Hardcover
 		if !s.dryRun && gone.TagID != "" && gone.TagID != dryTag {
 			if err := s.cwa.DeleteTag(ctx, a.KoboToken, gone.TagID); err != nil && !errors.Is(err, ErrGone) {
@@ -194,10 +198,22 @@ func (s *Syncer) keep(ctx context.Context, a Account, c store.Collection, ok boo
 			return err
 		}
 	}
+	// The first run after a start renames each collection away first, so the
+	// rename back below changes it and CWA sends the whole collection to the
+	// Kobo again. That clears a removal the Kobo never heard of, from before
+	// touch existed or a crash between a removal and its touch.
+	name := want.name
+	if !s.started[a.Key] {
+		name += " "
+	}
 	// The rename runs every time, unchanged or not, because it's also how a
 	// collection deleted on the Kobo is noticed: CWA deletes the shelf with it,
 	// and there's no other way to ask whether a shelf still exists.
-	if err := s.cwa.RenameTag(ctx, a.KoboToken, c.TagID, want.name); errors.Is(err, ErrGone) {
+	err := s.cwa.RenameTag(ctx, a.KoboToken, c.TagID, name)
+	if err == nil && name != want.name {
+		err = s.cwa.RenameTag(ctx, a.KoboToken, c.TagID, want.name)
+	}
+	if errors.Is(err, ErrGone) {
 		s.note(ctx, a, "collection "+want.name+" was deleted, making it again")
 		return s.create(ctx, a, want)
 	} else if err != nil {

@@ -55,7 +55,10 @@ is everything on the device. A collection deleted on the Kobo is made again: eac
 run renames every collection to its own name, the only way to ask CWA whether a
 shelf still exists, and a gone one is recreated. A run that removes a book from
 a collection then renames it away and back, because CWA only resends a shelf the
-Kobo already has when the shelf changed (see GOTCHA).
+Kobo already has when the shelf changed (see GOTCHA). The first run after each
+start does the same to every collection, so a removal the Kobo never heard of,
+from before that existed or a crash in between, is sent then. v0.7.7 started
+after v0.7.6 had already dropped Royal Gambit untold, and had nothing to remove.
 
 A book the Kobo reports reading or read changes the collections at once
 (Syncer.Moved), while the proxy holds that reader's library sync (arch-capture's

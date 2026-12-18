@@ -98,6 +98,7 @@ type Syncer struct {
 	// running is held by a run and by Moved, which both change collections.
 	running sync.Mutex
 	last    map[string]*lastRun // by account key, guarded by running
+	started map[string]bool     // accounts whose collections a run resent, guarded by running
 }
 
 // lastRun is what Moved needs from an account's last full run.
