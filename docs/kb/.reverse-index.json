@@ -33,6 +33,7 @@
    "tests": [
     "internal/accounts/accounts_test.go",
     "internal/accounts/registry_test.go",
+    "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/setup/setup_test.go"
@@ -45,6 +46,7 @@
    "tests": [
     "internal/accounts/accounts_test.go",
     "internal/accounts/registry_test.go",
+    "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/setup/setup_test.go"
@@ -58,11 +60,23 @@
     "internal/activity/page_test.go"
    ]
   },
+  "internal/capture/gate.go": {
+   "articles": [
+    "arch-capture"
+   ],
+   "tests": [
+    "internal/capture/gate_test.go",
+    "internal/capture/progress_test.go",
+    "internal/capture/proxy_test.go",
+    "internal/dryrun/worker_test.go"
+   ]
+  },
   "internal/capture/progress.go": {
    "articles": [
     "arch-capture"
    ],
    "tests": [
+    "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go"
@@ -73,6 +87,7 @@
     "arch-capture"
    ],
    "tests": [
+    "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go"
@@ -83,6 +98,7 @@
     "arch-capture"
    ],
    "tests": [
+    "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go"
@@ -93,6 +109,7 @@
     "arch-capture"
    ],
    "tests": [
+    "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go"
