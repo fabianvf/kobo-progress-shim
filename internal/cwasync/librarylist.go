@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"regexp"
 	"slices"
+	"time"
 
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
 )
@@ -19,6 +21,23 @@ const (
 // Hardcover's statuses that keep a book on the list, as does being next up.
 // Moving between them, as a library loan does, doesn't take it off.
 var libraryKeeps = []int{hardcover.StatusWantToRead, statusReadingID}
+
+// minLibraryPages is the shortest book a library would lend on its own. Shorter
+// is a short story or novella that only comes inside a collection.
+const minLibraryPages = 100
+
+// omnibus is a compilation of books also listed on their own, like "Throne of
+// Glass: Books 0.1-7". Hardcover marks story collections, like Side Jobs, as
+// compilations too, and a library lends those, so the title decides.
+var omnibus = regexp.MustCompile(`(?i)\bbooks?\s+[\d.]+\s*[-–]|\bbox(ed)?\s+set\b|\bomnibus\b`)
+
+// borrowable is whether a library could lend the book: it's out, it isn't a
+// short story, and it isn't an omnibus. Hardcover not knowing the page count
+// doesn't count against it.
+func borrowable(b hardcover.ShelfBook, today string) bool {
+	return b.Released != "" && b.Released <= today && !(b.Compilation && omnibus.MatchString(b.Title)) &&
+		(b.Pages == 0 || b.Pages >= minLibraryPages)
+}
 
 // libraryList keeps the private list of stalled books. A book goes on when
 // LazyLibrarian has had it Wanted for two weeks with nothing snatched, and comes
@@ -66,10 +85,13 @@ func (s *Syncer) libraryList(ctx context.Context, a Account, lib *hardcover.Libr
 	if err != nil {
 		return err
 	}
+	today := time.Now().UTC().Format(time.DateOnly)
 	var off []int
 	for _, id := range ids {
 		st := lib.Status[id]
-		if fetched[id] || (!slices.Contains(libraryKeeps, st) && !slices.Contains(next, id)) {
+		_, known := lib.Books[id]
+		if fetched[id] || (known && !borrowable(lib.Books[id], today)) ||
+			(!slices.Contains(libraryKeeps, st) && !slices.Contains(next, id)) {
 			off = append(off, id)
 		}
 	}
@@ -93,14 +115,17 @@ func (s *Syncer) libraryList(ctx context.Context, a Account, lib *hardcover.Libr
 			return err
 		}
 		why := "no longer wanted"
-		if fetched[id] {
+		switch {
+		case fetched[id]:
 			why = "LazyLibrarian found it"
+		case !borrowable(lib.Books[id], today):
+			why = "not something a library lends"
 		}
 		s.note(ctx, a, fmt.Sprintf("took %s off %q on Hardcover, %s (Hardcover book %d)", title, libraryListName, why, id))
 	}
 
 	for _, id := range stalled {
-		if added[id] || fetched[id] || (at >= 0 && slices.Contains(lib.Lists[at].BookIDs, id)) {
+		if added[id] || fetched[id] || !borrowable(lib.Books[id], today) || (at >= 0 && slices.Contains(lib.Lists[at].BookIDs, id)) {
 			continue
 		}
 		title := lib.Books[id].Title

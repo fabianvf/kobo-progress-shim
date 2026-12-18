@@ -110,6 +110,7 @@ type fakeHardcover struct {
 	wanted   *[]int
 	rejected bool
 	own      *fakeLists // lists the sync makes, nil if the key can't
+	shelved  map[int]hardcover.ShelfBook
 }
 
 // fakeLists is the account's lists the sync can write, with every call made.
@@ -186,7 +187,7 @@ func (f fakeHardcover) Library(context.Context) (hardcover.Library, error) {
 			lists = append(lists, l)
 		}
 	}
-	return hardcover.Library{Status: f.statuses, Progress: f.progress, Lists: lists}, nil
+	return hardcover.Library{Status: f.statuses, Progress: f.progress, Lists: lists, Books: f.shelved}, nil
 }
 
 func syncer(lib *fakeLibrary, s *store.Store, hc fakeHardcover, dryRun bool) *Syncer {

@@ -40,7 +40,7 @@ file internal/cwasync/cwa.go
 sha256 8b506ed237cecc7df60cf35e93f887e11a264312e47463f8fd4c91e2e2a89039
 end internal/cwasync/cwa.go
 file internal/cwasync/librarylist.go
-sha256 b1e3cecc81a6ea64b2d70c1e6786bdc6a0b7040793489c967db9ca83e4b86cdd
+sha256 3a9f63026eb26ecfad305e4a6eea4626972bff2645a0ef1d30fa5fcff24e9ae9
 end internal/cwasync/librarylist.go
 file internal/cwasync/nextup.go
 sha256 646a48d72fe5ee533c0c76a96175208f8817a505a0d538bab4eaedafbce2ffea
@@ -58,7 +58,7 @@ file internal/hardcover/client.go
 sha256 7341b34de2c583c402620e2fe2e20849366e92f6cf10a74aa6bdcdb1ca08be58
 end internal/hardcover/client.go
 file internal/hardcover/library.go
-sha256 617877c62e4fb0f900dd3f27f0ca780efd058a1fcbe78a660526fb485e4da8cf
+sha256 28efd42ee5ee2815a1b3ae5a314f7663d17adf857035b770b60c62c6a3f203a0
 end internal/hardcover/library.go
 file internal/hardcover/lists.go
 sha256 f1dbaec7740eae40f844a0814d5d3a07aa791813a1c9b79edbd41cee4cefd41d

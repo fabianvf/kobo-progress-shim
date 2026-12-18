@@ -78,7 +78,12 @@ The library list is a private Hardcover list, "Check out from the library", of
 books to borrow from a public library because the downloads can't find them. A
 Want to Read book goes on once LazyLibrarian has had it Wanted for two weeks with
 nothing snatched (wanted.Stalled, timed from the request's Updated, which a
-request that stays queued never rewrites). It stays while it's on Want to Read,
+request that stays queued never rewrites). Only a book a library could lend goes on:
+released, with a date, at least 100 pages (or no page count), and not an omnibus.
+Hardcover's compilation flag also marks story collections like Side Jobs, which a
+library does lend, so an omnibus is a compilation whose title says so ("Books
+0.1-7", box set, omnibus). One that stops passing, as Hardcover's data changes,
+comes off. It stays while it's on Want to Read,
 Currently Reading or Next Up, so a library loan moving it to reading doesn't
 take it off, and neither does it reaching CWA some other way, which may be a
 fake. It comes off when it's in none of those, or when LazyLibrarian finds it
@@ -281,9 +286,13 @@ real edit page.
 
 On 2026-12-17 insert_list with privacy 3, insert_list_book, delete_list_book and
 update_list were run by hand on a throwaway private list on Fabian's Hardcover,
-with the result shapes lists.go reads. Not yet seen live: the sync keeping the
-library list, and whether Fabian's sealed key has write:lists (its hash differs
-from the .env key's, which does).
+with the result shapes lists.go reads. Fabian's first setup key lacked
+write:lists (403 insufficient_scope) and he replaced it. With the new key on
+v0.7.5, 2026-12-18, the first run put 64 books on the list, every book
+LazyLibrarian had found nothing for: short stories, unreleased books and an
+omnibus among them, which is what the borrowable filter is for. A read-only run
+of the filter over that list kept 26 while it dropped every compilation, which
+lost Side Jobs, Besieged and Blood Lite III; that's why only omnibuses go.
 
 Not yet seen live: next up adding to Want to Read, the Kobo applying a Finished or
 a collection on its next sync, whether it reports a Finished back, whether a Kobo deletes a downloaded book when
