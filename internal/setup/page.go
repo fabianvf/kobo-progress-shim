@@ -32,7 +32,10 @@ type Hardcover func(ctx context.Context, token string) (string, error)
 
 // CWA makes a user and returns their Kobo token.
 type CWA interface {
-	CreateUser(ctx context.Context, name, email, password string) (string, error)
+	// Account readies the reader's CWA user: the one with their email, which
+	// their authentik sign-in to CWA made, or a new one named name. It returns
+	// the CWA username and their Kobo token.
+	Account(ctx context.Context, name, email, password string) (string, string, error)
 }
 
 // Seen reports when a user's Kobo last produced anything.
@@ -151,10 +154,7 @@ it's fetched, usually within a day, and shows up after your next sync.</li>
 
 {{if .CWAUser}}<section class="card"><h2>Browse the library on the web (optional)</h2>
 <p>You never need this, but you can see the whole library and your collections at <a href="{{.LibraryURL}}">{{.LibraryURL}}</a>.
-After the family sign-in, log in with:</p>
-<div class="line"><pre id="cwa-user">{{.CWAUser}}</pre><button class="button" type="button" onclick="navigator.clipboard.writeText(document.getElementById('cwa-user').textContent).then(()=>{this.textContent='Copied'})">Copy</button></div>
-<div class="line"><pre id="cwa-pass">{{.CWAPassword}}</pre><button class="button" type="button" onclick="navigator.clipboard.writeText(document.getElementById('cwa-pass').textContent).then(()=>{this.textContent='Copied'})">Copy</button></div>
-<p class="muted">The library uses this password to keep your Kobo's collections in sync, so it can't be changed there.</p>
+Sign in there with the <b>Home account</b> button, the same family sign-in as this page.</p>
 </section>{{end}}
 
 <section class="card"><h2>If something goes wrong</h2>
@@ -191,7 +191,7 @@ type pageData struct {
 	KeyRejected                                 bool // Hardcover refuses the saved key
 	NextUp                                      bool
 	Email, Error, Endpoint, HardcoverUser, Seen string
-	LibraryURL, CWAUser, CWAPassword            string
+	LibraryURL, CWAUser                         string
 }
 
 // Register serves the page at prefix, such as "/setup/". The tunnel sends that
@@ -225,7 +225,7 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, email, problem str
 		data.Configured = configured
 		data.Endpoint = p.publicURL + "/kobo/" + a.KoboToken
 		data.HardcoverUser = a.Name
-		data.LibraryURL, data.CWAUser, data.CWAPassword = p.publicURL+"/", a.CWAUser, a.CWAPassword
+		data.LibraryURL, data.CWAUser = p.publicURL+"/", a.CWAUser
 		if on, err := p.nextUp.NextUp(r.Context(), a.Key()); err == nil {
 			data.NextUp = on
 		}
@@ -267,11 +267,11 @@ func (p *Page) save(w http.ResponseWriter, r *http.Request) {
 			a = accounts.Account{Email: email, CWAPassword: password}
 			// Two emails can share the part before the @, so a taken name gets a number.
 			for n := 1; n <= 5; n++ {
-				a.CWAUser = cwaName(user, email)
+				name := cwaName(user, email)
 				if n > 1 {
-					a.CWAUser = fmt.Sprintf("%s-%d", a.CWAUser, n)
+					name = fmt.Sprintf("%s-%d", name, n)
 				}
-				a.KoboToken, err = p.cwa.CreateUser(r.Context(), a.CWAUser, email, password)
+				a.CWAUser, a.KoboToken, err = p.cwa.Account(r.Context(), name, email, password)
 				if err == nil || !strings.Contains(err.Error(), "username is already taken") {
 					break
 				}

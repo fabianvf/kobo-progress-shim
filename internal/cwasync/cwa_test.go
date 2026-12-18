@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -210,5 +211,66 @@ func TestSessionHidesALoopbackHost(t *testing.T) {
 		if !strings.HasPrefix(h, "cwa.internal:") {
 			t.Fatalf("CWA saw Host %q", h)
 		}
+	}
+}
+
+// As CWA v4.0.8's edit-user page has it, trimmed: the search form comes first.
+const editUserPage = `<form class="navbar-form" role="search" action="/search" method="GET"><input type="text" name="query"></form>
+<form role="form" method="POST" autocomplete="off" style="margin-top: 3rem;">
+<input type="hidden" name="csrf_token" value="tok">
+<input type="text" class="form-control" name="name" id="name" value="sister">
+<input type="email" class="form-control" name="email" id="email" value="sister@example.com">
+<input type="password" class="form-control" name="password" id="password" value="">
+<select name="locale" id="locale"><option value="de">German</option><option value="en" selected>English</option></select>
+<select name="magic_shelf_order_mode"><option value="manual">Manual</option><option value="auto">Auto</option></select>
+<input type="checkbox" name="kobo_only_shelves_sync" id="kobo_only_shelves_sync">
+<input type="checkbox" name="show_16" id="show_16" checked>
+<input type="checkbox" name="show_32" id="show_32">
+<input type="hidden" name="opds_root_order" value="books,hot">
+<input type="checkbox" name="admin_role" id="admin_role" checked>
+<input type="checkbox" name="download_role" id="download_role">
+<input type="checkbox" name="upload_role" id="upload_role" checked>
+<button id="user_submit" class="btn btn-default" type="button">Save</button>
+</form>
+<form id="add_restriction" action="" method="POST"><input type="text" name="add_element"></form>`
+
+func TestAdoptUserKeepsWhatItDoesntSet(t *testing.T) {
+	var saved url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/ajax/listusers":
+			io.WriteString(w, `{"rows":[{"id":4,"name":"sis","email":"sister@example.com.au"},{"id":5,"name":"sister","email":"Sister@Example.com"}]}`)
+		case r.URL.Path == "/admin/user/5" && r.Method == http.MethodGet:
+			io.WriteString(w, editUserPage)
+		case r.URL.Path == "/admin/user/5":
+			r.ParseForm()
+			saved = r.PostForm
+			io.WriteString(w, `<div class="alert alert-success">User 'sister' updated</div>`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	base, _ := url.Parse(server.URL + "/")
+	s := &Session{base: base, http: &http.Client{Jar: &oneHostJar{cookies: map[string]*http.Cookie{}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	ctx := context.Background()
+	id, name, found, err := s.UserByEmail(ctx, "sister@example.com")
+	if err != nil || !found || id != 5 || name != "sister" {
+		t.Fatalf("found %v %d %q, %v", found, id, name, err)
+	}
+	if _, _, found, _ := s.UserByEmail(ctx, "brother@example.com"); found {
+		t.Fatal("found a user with another email")
+	}
+	if err := s.AdoptUser(ctx, 5, "secret-password"); err != nil {
+		t.Fatal(err)
+	}
+	want := url.Values{
+		"csrf_token": {"tok"}, "name": {"sister"}, "email": {"sister@example.com"}, "password": {"secret-password"},
+		"locale": {"en"}, "magic_shelf_order_mode": {"manual"}, "opds_root_order": {"books,hot"},
+		"show_16": {"on"}, "admin_role": {"on"}, "upload_role": {"on"},
+		"download_role": {"on"}, "viewer_role": {"on"}, "edit_shelf_role": {"on"}, "kobo_only_shelves_sync": {"on"},
+	}
+	if fmt.Sprint(saved) != fmt.Sprint(want) {
+		t.Fatalf("saved\n%v\nwant\n%v", saved, want)
 	}
 }

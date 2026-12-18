@@ -116,13 +116,28 @@ email gets one account and can only see or change its own. A configured account
 with an email (ACCOUNT_EMAIL, or email in ACCOUNTS_FILE) is shown on the page but
 not changed there, and setup won't make that email a second account. Accounts made there
 are sealed with ACCOUNTS_KEY, which the store never holds, and can't claim a Kobo
-a configured account already has. The page shows the signed-in reader their own
-CWA login, for browsing on the web, and warns when Hardcover refuses their saved
-key, which is how an expired key shows. Hardcover being down isn't shown. The CWA username is the reader's Hardcover
-username, with a number added if CWA already has that name. Their CWA user has no password-change role,
-because the shim needs that password to mark their shelves to sync.
+a configured account already has. The page tells the reader to browse CWA with its
+"Home account" button, and warns when Hardcover refuses their saved key, which is
+how an expired key shows. Hardcover being down isn't shown.
+
+Readers sign in to CWA with authentik (generic OAuth since 2026-12-07), which links
+a sign-in to the CWA user with the same username or email and otherwise makes
+one. So setup adopts the CWA user with the reader's Access email, which is their
+authentik email, if there is one, rather than making a second that their sign-in
+would never reach. Otherwise it makes one with that email, named after their
+Hardcover username, with a number added if CWA already has that name. Either way
+the shim sets a password only it knows and never shows: it needs one to log in as
+the reader and mark their shelves to sync, which only a shelf's owner can do. A
+local password works alongside OAuth. Their CWA user has no password-change role
+for the same reason.
 
 ## GOTCHA
+
+CWA's edit-user form sets every role, sidebar and Kobo setting from what's
+posted, so an unchecked box that isn't sent is turned off, admin included.
+AdoptUser posts the form back as the page has it, changing only the password,
+the three roles and shelf-only sync. It answers 200 either way, so the new
+password is tried by logging in.
 
 A Hardcover list's public field reads true even with privacy_setting_id 3,
 Private (2026-12-17). The setting is what counts; don't check public. Logged
@@ -231,6 +246,12 @@ add nothing against the one remaining risk, a stolen Access session.
 All of a user's Want to Read is downloaded with no approval, 2026-11-03, Fabian's
 call: ebooks are small and storage isn't a concern.
 
+Setup adopts the reader's authentik-made CWA user, and stops showing the
+password, 2026-12-17, Fabian's call. CWA logs readers in with authentik, so a
+separate shim-made user was a second account. Header login for the shim was
+turned down: there are no NetworkPolicies, so any pod could reach CWA on 8083
+and send the header to be anyone.
+
 The library list is a private Hardcover list, 2026-12-17, Fabian's call, which
 put write:lists in the setup page's key link. Readers with older keys keep
 working without it.
@@ -252,6 +273,11 @@ deleted the user.
 A read-only run of the next-up selection on Fabian's Hardcover, 2026-11-11, found
 36 series and 24 next books, 13 already on Want to Read, all plausible once splits
 were dropped. Nothing was written.
+
+On 2026-12-17 a throwaway CWA user was made, found by its email in another case,
+adopted, logged into with the new password (the old one refused), given a Kobo
+token and deleted. The form AdoptUser replays was checked against kobo-fabian's
+real edit page.
 
 On 2026-12-17 insert_list with privacy 3, insert_list_book, delete_list_book and
 update_list were run by hand on a throwaway private list on Fabian's Hardcover,

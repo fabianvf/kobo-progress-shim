@@ -125,6 +125,135 @@ func (s *Session) CreateUser(ctx context.Context, u NewUser) (int, string, error
 	return id, token, nil
 }
 
+// UserByEmail finds a CWA user by email, as a reader's own authentik sign-in
+// makes them before they ever reach setup. CWA links an OAuth sign-in to a user
+// with the same username or email.
+func (s *Session) UserByEmail(ctx context.Context, email string) (int, string, bool, error) {
+	data, status, err := s.get(ctx, "ajax/listusers?limit=1000&offset=0&search="+url.QueryEscape(email))
+	if err != nil {
+		return 0, "", false, err
+	}
+	if status != http.StatusOK {
+		return 0, "", false, fmt.Errorf("cwa: listing users: status %d", status)
+	}
+	var out struct {
+		Rows []struct {
+			ID    int    `json:"id"`
+			Name  string `json:"name"`
+			Email string `json:"email"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return 0, "", false, errors.New("cwa: listing users: unexpected response")
+	}
+	for _, r := range out.Rows {
+		if r.Email != "" && strings.EqualFold(r.Email, email) {
+			return r.ID, r.Name, true, nil
+		}
+	}
+	return 0, "", false, nil
+}
+
+// AdoptUser readies an existing CWA user for the shim, as CreateUser makes a new
+// one: a password only the shim knows, so it can mark the reader's shelves to
+// sync, the roles that needs, and only shelves syncing to their Kobo. The reader
+// keeps signing in with authentik. CWA's edit form sets every role and sidebar
+// setting from what's sent, so the form is sent back as it stands with only
+// those changed, or the reader would lose the rest, admin included.
+func (s *Session) AdoptUser(ctx context.Context, id int, password string) error {
+	page := "admin/user/" + strconv.Itoa(id)
+	data, status, err := s.get(ctx, page)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("cwa: reading user: status %d", status)
+	}
+	form, ok := userForm(data)
+	if !ok {
+		return errors.New("cwa: no user form on the edit page")
+	}
+	form.Set("password", password)
+	for _, on := range []string{"download_role", "viewer_role", "edit_shelf_role", "kobo_only_shelves_sync"} {
+		form.Set(on, "on")
+	}
+	code, body, err := s.postBody(ctx, page, page, form)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK && code != http.StatusFound {
+		return fmt.Errorf("cwa: saving user: status %d", code)
+	}
+	if m := flashError.FindSubmatch(body); m != nil {
+		return fmt.Errorf("cwa: saving user refused: %s", refusal(body))
+	}
+	return nil
+}
+
+var (
+	userFormStart = regexp.MustCompile(`<form role="form" method="POST"[^>]*>`)
+	formField     = regexp.MustCompile(`(?s)<input\b[^>]*>|<select\b[^>]*>.*?</select>`)
+	fieldAttr     = func(tag, name string) (string, bool) {
+		m := regexp.MustCompile(`\b` + name + `="([^"]*)"`).FindStringSubmatch(tag)
+		if m == nil {
+			return "", false
+		}
+		return html.UnescapeString(m[1]), true
+	}
+	selectedOption = regexp.MustCompile(`<option\b[^>]*\bselected\b[^>]*>`)
+	firstOption    = regexp.MustCompile(`<option\b[^>]*>`)
+)
+
+// userForm reads the edit-user form's fields as a browser would send them:
+// text and hidden values, checked boxes as "on" unless they carry a value, and
+// each select's selected option, else its first.
+func userForm(page []byte) (url.Values, bool) {
+	start := userFormStart.FindIndex(page)
+	if start == nil {
+		return nil, false
+	}
+	rest := string(page[start[1]:])
+	if end := strings.Index(rest, "</form>"); end >= 0 {
+		rest = rest[:end]
+	}
+	form := url.Values{}
+	for _, field := range formField.FindAllString(rest, -1) {
+		open := field
+		if i := strings.Index(field, ">"); i >= 0 {
+			open = field[:i+1]
+		}
+		name, ok := fieldAttr(open, "name")
+		if !ok || name == "" {
+			continue
+		}
+		if strings.HasPrefix(field, "<select") {
+			opt := selectedOption.FindString(field)
+			if opt == "" {
+				opt = firstOption.FindString(field)
+			}
+			if v, ok := fieldAttr(opt, "value"); ok {
+				form.Set(name, v)
+			}
+			continue
+		}
+		kind, _ := fieldAttr(open, "type")
+		value, _ := fieldAttr(open, "value")
+		switch kind {
+		case "button", "submit", "file":
+		case "checkbox", "radio":
+			if regexp.MustCompile(`\bchecked\b`).MatchString(open) {
+				if value == "" {
+					value = "on"
+				}
+				form.Add(name, value)
+			}
+		default:
+			form.Set(name, value)
+		}
+	}
+	return form, true
+}
+
 // UserID finds a CWA user by name.
 func (s *Session) UserID(ctx context.Context, name string) (int, error) { return s.userID(ctx, name) }
 

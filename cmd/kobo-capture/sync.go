@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -134,17 +135,35 @@ func (s shelves) MarkShelfSynced(ctx context.Context, user, password, name strin
 	return session.MarkShelfSynced(ctx, name)
 }
 
-// robotAdmin makes CWA users as the robot account.
+// robotAdmin sets up readers' CWA users as the robot account.
 type robotAdmin struct {
 	base           *url.URL
 	user, password string
 }
 
-func (r robotAdmin) CreateUser(ctx context.Context, name, email, password string) (string, error) {
+// Account adopts the CWA user with the reader's email, which their own
+// authentik sign-in made, or makes one named name. It returns the CWA username
+// and the reader's Kobo token.
+func (r robotAdmin) Account(ctx context.Context, name, email, password string) (string, string, error) {
 	session, err := cwasync.Login(ctx, r.base, r.user, r.password)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	_, token, err := session.CreateUser(ctx, cwasync.NewUser{Name: name, Email: email, Password: password})
-	return token, err
+	id, existing, found, err := session.UserByEmail(ctx, email)
+	if err != nil {
+		return "", "", err
+	}
+	if !found {
+		_, token, err := session.CreateUser(ctx, cwasync.NewUser{Name: name, Email: email, Password: password})
+		return name, token, err
+	}
+	if err := session.AdoptUser(ctx, id, password); err != nil {
+		return "", "", err
+	}
+	// The form answers 200 whether or not it saved, so the password is tried.
+	if _, err := cwasync.Login(ctx, r.base, existing, password); err != nil {
+		return "", "", fmt.Errorf("adopting CWA user %d: the new password doesn't log in", id)
+	}
+	token, err := session.KoboToken(ctx, id)
+	return existing, token, err
 }

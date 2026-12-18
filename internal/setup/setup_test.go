@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,19 +49,25 @@ func (n nextUps) SetNextUp(_ context.Context, user string, on bool) error {
 }
 
 type fakeCWA struct {
-	created []string
-	taken   map[string]bool
+	created  []string
+	adopted  []string
+	taken    map[string]bool
+	existing map[string]string // email to the CWA user an authentik sign-in made
 }
 
-func (f *fakeCWA) CreateUser(_ context.Context, name, email, password string) (string, error) {
+func (f *fakeCWA) Account(_ context.Context, name, email, password string) (string, string, error) {
 	if len(password) < 20 {
-		return "", errors.New("weak password")
+		return "", "", errors.New("weak password")
+	}
+	if user, ok := f.existing[email]; ok {
+		f.adopted = append(f.adopted, user)
+		return user, "fedcba9876543210fedcba9876543210", nil
 	}
 	if f.taken[name] {
-		return "", errors.New("cwa: creating user refused: This username is already taken")
+		return "", "", errors.New("cwa: creating user refused: This username is already taken")
 	}
 	f.created = append(f.created, name+"/"+email)
-	return "0123456789abcdef0123456789abcdef", nil
+	return name, "0123456789abcdef0123456789abcdef", nil
 }
 
 func registry(t *testing.T) *accounts.Registry {
@@ -126,12 +133,13 @@ func TestJoiningMakesOneAccount(t *testing.T) {
 	if len(cwa.created) != 1 || cwa.created[0] != "brother/Brother@Example.com" {
 		t.Fatalf("created = %v", cwa.created)
 	}
-	if page := body(t, func() (*http.Response, error) { return http.Get(s.URL) }); !strings.Contains(page, "<pre id=\"cwa-user\">brother</pre>") {
-		t.Fatalf("CWA login not shown: %s", page)
-	}
 	a, _, ok := reg.ByEmail("Brother@Example.com")
-	if !ok || a.HardcoverToken != "good-key" || a.CWAPassword == "" {
+	if !ok || a.HardcoverToken != "good-key" || a.CWAPassword == "" || a.CWAUser != "brother" {
 		t.Fatalf("account = %+v", a)
+	}
+	// The password is the shim's alone: readers sign in with authentik.
+	if page := body(t, func() (*http.Response, error) { return http.Get(s.URL) }); !strings.Contains(page, "<b>Home account</b>") || strings.Contains(page, a.CWAPassword) {
+		t.Fatalf("sign-in not shown, or the password is: %s", page)
 	}
 }
 
@@ -231,6 +239,20 @@ func TestAccessChecksTheToken(t *testing.T) {
 	}
 	if _, err := check(""); err == nil {
 		t.Error("no token accepted")
+	}
+}
+
+func TestExistingCWAUserIsAdopted(t *testing.T) {
+	reg, cwa := registry(t), &fakeCWA{existing: map[string]string{"brother@example.com": "bro"}}
+	s := server(t, fixedIdentity("brother@example.com"), reg, cwa)
+	page := body(t, func() (*http.Response, error) {
+		return http.PostForm(s.URL, url.Values{"hardcover_key": {"good-key"}})
+	})
+	if !strings.Contains(page, "/kobo/fedcba9876543210fedcba9876543210") || len(cwa.created) != 0 || !slices.Equal(cwa.adopted, []string{"bro"}) {
+		t.Fatalf("created %v, adopted %v, page %s", cwa.created, cwa.adopted, page)
+	}
+	if a, _, _ := reg.ByEmail("brother@example.com"); a.CWAUser != "bro" || a.CWAPassword == "" {
+		t.Fatalf("account = %+v", a)
 	}
 }
 
