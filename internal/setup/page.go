@@ -20,6 +20,7 @@ import (
 
 	"github.com/fabianvf/kobo-progress-shim/internal/accounts"
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
+	"github.com/fabianvf/kobo-progress-shim/internal/phone"
 )
 
 // Identity says who's asking. Access is the real one.
@@ -48,6 +49,13 @@ type NextUp interface {
 	SetNextUp(ctx context.Context, user string, on bool) error
 }
 
+// Phone is the reader's login for reading on their phone.
+type Phone interface {
+	Login(ctx context.Context, user string) (phone.Login, bool, error)
+	NewLogin(ctx context.Context, user string) error
+	RemoveLogin(ctx context.Context, user string) error
+}
+
 type Page struct {
 	identity  Identity
 	registry  *accounts.Registry
@@ -56,6 +64,15 @@ type Page struct {
 	seen      Seen
 	nextUp    NextUp
 	publicURL string // what the Kobo's api_endpoint starts with
+	phone     Phone  // nil leaves the phone section off
+	phoneURL  string
+}
+
+// WithPhone adds the section about reading on a phone, whose addresses start
+// with path on the library's own address.
+func (p *Page) WithPhone(ph Phone, path string) *Page {
+	p.phone, p.phoneURL = ph, p.publicURL+"/"+strings.Trim(path, "/")
+	return p
 }
 
 func New(identity Identity, registry *accounts.Registry, hc Hardcover, cwa CWA, seen Seen, nextUp NextUp, publicURL string) *Page {
@@ -68,7 +85,12 @@ func New(identity Identity, registry *accounts.Registry, hc Hardcover, cwa CWA, 
 // private list of books to borrow from a public library.
 const newKeyURL = "https://hardcover.app/account/api/keys/new?scope=read:me:content+read:library+read:lists+read:catalog+write:library+write:lists"
 
-var page = template.Must(template.New("setup").Parse(`<!doctype html>
+// copyLine is a labelled value with a button to copy it.
+type copyLine struct{ Label, ID, Value string }
+
+var page = template.Must(template.Must(template.New("setup").Funcs(template.FuncMap{
+	"line": func(label, id, value string) copyLine { return copyLine{label, id, value} },
+}).Parse(`{{define "copy"}}<div class="field"><b>{{.Label}}</b><div class="line"><pre id="{{.ID}}">{{.Value}}</pre><button class="button" type="button" onclick="navigator.clipboard.writeText(document.getElementById('{{.ID}}').textContent).then(()=>{this.textContent='Copied'})">Copy</button></div></div>{{end}}`)).Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Library setup</title>
 <style>
@@ -78,6 +100,8 @@ var page = template.Must(template.New("setup").Parse(`<!doctype html>
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:40rem;margin:0 auto;padding:2rem 1rem 4rem}
 h1{font-size:1.9rem;line-height:1.2;margin:0 0 .3rem}
+h3{font-size:1rem;margin:1.2rem 0 .3rem}
+.field{margin:.6rem 0}.field .line{margin:.2rem 0}
 h2{font-size:1.2rem;margin:0 0 .8rem;display:flex;gap:.6rem;align-items:center}
 .lede{color:var(--muted);margin:0 0 1.5rem}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.3rem 1.4rem;margin:1rem 0}
@@ -127,6 +151,37 @@ If there's no <code>api_endpoint=</code> line, add yours on a new line just belo
 </ol>
 <p class="status">{{if .Seen}}✓ Your Kobo has synced with the library, most recently {{.Seen}}.{{else}}Your Kobo hasn't synced with the library yet. Reload this page after step 7 to check.{{end}}</p>
 </section>
+
+{{if .Phone}}<section class="card" id="phone"><h2>Read on your phone (optional)</h2>
+<p>Read the same books on an iPhone or Android phone with <a href="https://readest.com">Readest</a>, a free reading app.
+Your shelves show up there, your progress goes to Hardcover, and you can move between your phone and your Kobo.</p>
+{{if .PhoneUser}}
+<p>Open this page on your phone, so you can copy each line and paste it into Readest.</p>
+<ol>
+<li>Install Readest from the <a href="https://apps.apple.com/app/id6738622779">App Store</a> or <a href="https://play.google.com/store/apps/details?id=com.bilingify.readest">Google Play</a>. You don't need a Readest account.</li>
+<li><b>Get your books.</b> In Readest, open the settings menu → <b>Settings</b> → <b>Integrations</b> → <b>OPDS Catalogs</b> and add a catalog.
+Call it <b>Library</b> and fill in:
+{{template "copy" (line "OPDS URL" "phone-books" .PhoneBooks)}}
+{{template "copy" (line "Username" "phone-user" .PhoneUser)}}
+{{template "copy" (line "Password" "phone-password" .PhonePassword)}}
+Set <b>New books</b> to <b>Download</b>. Books in Currently Reading and Next Up then download by themselves when Readest opens. For anything else, like your Want to Read shelf, open the catalog, pick a shelf and tap the books you want.</li>
+<li><b>Sync your place.</b> Go back to <b>Integrations</b>, open <b>KOReader Sync</b> and fill in this address, with the same username and password as above:
+{{template "copy" (line "Server URL" "phone-sync" .PhoneSync)}}
+Press <b>Connect</b>. Then set <b>Sync Strategy</b> to <b>Always use latest</b>, and leave <b>Checksum Method</b> on <b>File Content</b>.</li>
+</ol>
+<p class="status">{{if .PhoneSeen}}✓ Your phone has connected, most recently {{.PhoneSeen}}.{{else}}Your phone hasn't connected yet. Reload this page after step 2 to check.{{end}}</p>
+<h3>Moving between your phone and your Kobo</h3>
+<ul>
+<li><b>Phone to Kobo:</b> stop reading for half a minute with Readest still open, then sync the Kobo before you open the book. It only ever moves your Kobo forward, never back.</li>
+<li><b>Kobo to phone:</b> sync the Kobo when you stop, then open the book in Readest.</li>
+<li>Hardcover hears from your phone a couple of minutes after you stop reading. Reaching the end marks the book read.</li>
+<li>Only books downloaded from this catalog sync. Libby loans and books bought from Kobo stay on the Kobo.</li>
+</ul>
+<details><summary>My place didn't move</summary><p>Check the phone was online when you stopped reading. If the book was already in Readest from somewhere else, delete it there and download it again from the Library catalog. If the Kobo had the book open while it synced, close the book, sync, and open it again.</p></details>
+<details><summary>Lost your phone, or want to turn this off?</summary><p>A new login stops the old one working at once, and you'll need to put the new one in Readest in both places. Turning it off leaves books already on the phone there.</p>
+<form method="post" action="phone"><p><button class="button" name="do" value="new">Make a new login</button> <button class="button" name="do" value="off">Turn off phone reading</button></p></form></details>
+{{else}}<form method="post" action="phone"><p><button class="button" name="do" value="new">Set up my phone</button></p></form>{{end}}
+</section>{{end}}
 
 <section class="card"><h2>Next in your series</h2>
 <form method="post" action="next-up">
@@ -192,6 +247,9 @@ type pageData struct {
 	NextUp                                      bool
 	Email, Error, Endpoint, HardcoverUser, Seen string
 	LibraryURL, CWAUser                         string
+
+	Phone                                                      bool
+	PhoneUser, PhonePassword, PhoneBooks, PhoneSync, PhoneSeen string
 }
 
 // Register serves the page at prefix, such as "/setup/". The tunnel sends that
@@ -205,6 +263,9 @@ func (p *Page) Register(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("GET "+prefix+"{$}", p.show)
 	mux.Handle("POST "+prefix+"{$}", same.Handler(http.HandlerFunc(p.save)))
 	mux.Handle("POST "+prefix+"next-up", same.Handler(http.HandlerFunc(p.setNextUp)))
+	if p.phone != nil {
+		mux.Handle("POST "+prefix+"phone", same.Handler(http.HandlerFunc(p.setPhone)))
+	}
 	if prefix != "/" {
 		mux.Handle("GET "+strings.TrimSuffix(prefix, "/"), http.RedirectHandler(prefix, http.StatusMovedPermanently))
 	}
@@ -231,6 +292,17 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, email, problem str
 		}
 		if when, err := p.seen(r.Context(), a.Key()); err == nil && !when.IsZero() {
 			data.Seen = when.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		if p.phone != nil {
+			data.Phone, data.PhoneBooks, data.PhoneSync = true, p.phoneURL+"/books", p.phoneURL+"/sync"
+			if l, ok, err := p.phone.Login(r.Context(), a.Key()); err != nil {
+				log.Printf("setup %s: %v", accounts.Key(email), err)
+			} else if ok {
+				data.PhoneUser, data.PhonePassword = l.Username, l.Password
+				if !l.Seen.IsZero() {
+					data.PhoneSeen = l.Seen.UTC().Format("2006-01-02 15:04 UTC")
+				}
+			}
 		}
 		// Only a refusal counts. Hardcover being down isn't the reader's to fix.
 		if _, err := p.hardcover(r.Context(), a.HardcoverToken); errors.Is(err, hardcover.ErrRejected) {
@@ -313,6 +385,38 @@ func (p *Page) setNextUp(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("setup: account %s next up %v", a.Key(), on)
 	http.Redirect(w, r, "./", http.StatusSeeOther)
+}
+
+// setPhone makes, replaces or removes the reader's phone login. Like next up, it
+// works for a configured account too.
+func (p *Page) setPhone(w http.ResponseWriter, r *http.Request) {
+	email, err := p.identity.Email(r)
+	if err != nil {
+		http.Error(w, "sign in through the library's address", http.StatusUnauthorized)
+		return
+	}
+	a, _, ok := p.registry.ByEmail(email)
+	if !ok {
+		p.render(w, r, email, "Connect Hardcover first.")
+		return
+	}
+	what := r.FormValue("do")
+	switch what {
+	case "new":
+		err = p.phone.NewLogin(r.Context(), a.Key())
+	case "off":
+		err = p.phone.RemoveLogin(r.Context(), a.Key())
+	default:
+		http.Error(w, "unknown choice", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		log.Printf("setup %s: %v", accounts.Key(email), err)
+		p.render(w, r, email, "Saving that failed. Ask Fabian to look at the shim's log.")
+		return
+	}
+	log.Printf("setup: account %s phone login %s", a.Key(), what)
+	http.Redirect(w, r, "./#phone", http.StatusSeeOther)
 }
 
 var unsafeName = regexp.MustCompile(`[^a-z0-9._-]+`)

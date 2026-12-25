@@ -21,6 +21,9 @@ type Progress struct {
 	Source        string
 	LastModified  string
 	Headers       http.Header
+	// Library is set for a report from a phone, which only reads the library's
+	// own books, so there's no asking Kobo's store what the book is.
+	Library bool
 	// Release, when set, lets the reader's library sync go on. The observer
 	// calls it once it has done what the Kobo should see in this sync, and must
 	// call it however it finishes.

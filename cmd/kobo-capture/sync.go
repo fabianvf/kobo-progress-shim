@@ -15,6 +15,7 @@ import (
 	"github.com/fabianvf/kobo-progress-shim/internal/cwasync"
 	"github.com/fabianvf/kobo-progress-shim/internal/dryrun"
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
+	"github.com/fabianvf/kobo-progress-shim/internal/phone"
 	"github.com/fabianvf/kobo-progress-shim/internal/setup"
 	"github.com/fabianvf/kobo-progress-shim/internal/store"
 	"github.com/fabianvf/kobo-progress-shim/internal/wanted"
@@ -69,17 +70,21 @@ func (c *clients) get(token string) *hardcover.Client {
 
 // startSync runs the CWA sync, Want to Read downloads and the setup page, each
 // only when what it needs is configured. None of it is on the Kobo's path.
-func startSync(upstream *url.URL, books *store.Store, registry *accounts.Registry, hc *clients, dryRun bool) dryrun.Collections {
+//
+// The returned func starts phone reading once there's a worker to report to. It
+// comes later because the worker needs the sync first.
+func startSync(upstream *url.URL, books *store.Store, registry *accounts.Registry, hc *clients, dryRun bool) (dryrun.Collections, func(phone.Reporter)) {
+	noPhone := func(phone.Reporter) {}
 	robot, password := os.Getenv("CWA_USER"), os.Getenv("CWA_PASSWORD")
 	if robot == "" || password == "" {
 		log.Print("cwa sync off: no CWA_USER and CWA_PASSWORD")
-		return nil
+		return nil, noPhone
 	}
 	base, err := url.Parse(strings.TrimSuffix(env("CWA_URL", upstream.String()), "/") + "/")
 	interval, durErr := time.ParseDuration(env("CWA_SYNC_INTERVAL", "1h"))
 	if err != nil || durErr != nil || interval < time.Minute {
 		log.Print("cwa sync off: bad CWA_URL or CWA_SYNC_INTERVAL")
-		return nil
+		return nil, noPhone
 	}
 	var downloads cwasync.Downloader
 	if llURL, key := os.Getenv("LL_URL"), os.Getenv("LL_API_KEY"); llURL != "" && key != "" {
@@ -109,14 +114,27 @@ func startSync(upstream *url.URL, books *store.Store, registry *accounts.Registr
 
 	if !registry.SetupEnabled() || team == "" || aud == "" || public == "" {
 		log.Print("setup page off: needs ACCOUNTS_KEY, ACCESS_TEAM, ACCESS_AUD and PUBLIC_URL")
-		return syncer
+		return syncer, noPhone
 	}
 	username := func(ctx context.Context, token string) (string, error) { return hardcover.New(token).Username(ctx) }
 	mux := http.NewServeMux()
-	setup.New(setup.NewAccess(team, aud), registry, username, robotAdmin{base, robot, password}, books.LastEvent, books, public).Register(mux, env("SETUP_PATH", "/setup/"))
-	go func() { log.Print(http.ListenAndServe(env("SETUP_ADDR", ":8082"), mux)) }()
-	log.Print("setup page on")
-	return syncer
+	page := setup.New(setup.NewAccess(team, aud), registry, username, robotAdmin{base, robot, password}, books.LastEvent, books, public)
+	return syncer, func(worker phone.Reporter) {
+		// Off unless PHONE_ADDR is set: its path has to skip Cloudflare Access,
+		// since a reading app can't sign in there.
+		if addr := os.Getenv("PHONE_ADDR"); addr != "" {
+			path := env("PHONE_PATH", "/phone")
+			phones := phone.New(cwasync.NewCWA(base, robot, password), registry, books, worker, path, env("PHONE_CACHE", "/data/phone"), 256<<20, dryRun)
+			page.WithPhone(phones, path)
+			server := &http.Server{Addr: addr, Handler: phones.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+			go phones.Run(context.Background())
+			go func() { log.Print(server.ListenAndServe()) }()
+			log.Print("phone reading on")
+		}
+		page.Register(mux, env("SETUP_PATH", "/setup/"))
+		go func() { log.Print(http.ListenAndServe(env("SETUP_ADDR", ":8082"), mux)) }()
+		log.Print("setup page on")
+	}
 }
 
 // shelves logs in as a user to make a shelf that syncs, which only they can do.

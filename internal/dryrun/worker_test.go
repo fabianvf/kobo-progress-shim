@@ -425,3 +425,17 @@ type shelfWriter struct{}
 func (shelfWriter) Reconcile(context.Context, hardcover.Want, bool) ([]string, error) {
 	return []string{"set status to read", "update the read"}, nil
 }
+
+func TestPhoneReportNeverAsksKobosStore(t *testing.T) {
+	s, _ := openStore(t)
+	s.Put(context.Background(), store.Book{EntitlementID: "id", Title: "The Light Fantastic", Authors: []string{"Terry Pratchett"}})
+	kobo := found()
+	w := New(kobo, one(fakeLookup{[]match.Book{lightFantastic}}, nil), s, true, nil)
+	p := progress(40, "Reading")
+	p.Headers, p.Source, p.Library = nil, "", true
+	w.Progress(p)
+	w.Close()
+	if b := book(t, s, "id"); kobo.calls != 0 || b.HardcoverID != lightFantastic.ID || b.Percent != 40 || b.Shelf != shelfReading {
+		t.Fatalf("store asked %d times, book %+v", kobo.calls, b)
+	}
+}

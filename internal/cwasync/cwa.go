@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,15 +42,27 @@ type Book struct {
 	UUID    string
 	Title   string
 	Authors []string
+	// For the phone's book feed.
+	ID      int // CWA's own number, 0 when the entry has no download
+	Epub    bool
+	Cover   bool
+	Updated string
+	Summary string
 }
 
 type feed struct {
 	Entries []struct {
 		ID      string `xml:"id"`
 		Title   string `xml:"title"`
+		Updated string `xml:"updated"`
+		Summary string `xml:"summary"`
 		Authors []struct {
 			Name string `xml:"name"`
 		} `xml:"author"`
+		Links []struct {
+			Rel  string `xml:"rel,attr"`
+			Href string `xml:"href,attr"`
+		} `xml:"link"`
 	} `xml:"entry"`
 	Links []struct {
 		Rel  string `xml:"rel,attr"`
@@ -79,7 +93,14 @@ func (c *CWA) Books(ctx context.Context) ([]Book, error) {
 			return nil, fmt.Errorf("cwa: opds: %w", err)
 		}
 		for _, e := range f.Entries {
-			b := Book{UUID: strings.TrimPrefix(e.ID, "urn:uuid:"), Title: e.Title}
+			b := Book{UUID: strings.TrimPrefix(e.ID, "urn:uuid:"), Title: e.Title, Updated: e.Updated, Summary: e.Summary}
+			for _, l := range e.Links {
+				if m := downloadLink.FindStringSubmatch(l.Href); m != nil {
+					b.ID, _ = strconv.Atoi(m[1])
+					b.Epub = b.Epub || m[2] == "epub"
+				}
+				b.Cover = b.Cover || l.Rel == "http://opds-spec.org/image"
+			}
 			for _, a := range e.Authors {
 				b.Authors = append(b.Authors, a.Name)
 			}
@@ -98,22 +119,63 @@ func (c *CWA) Books(ctx context.Context) ([]Book, error) {
 	return nil, errors.New("cwa: opds: too many pages")
 }
 
+var downloadLink = regexp.MustCompile(`/opds/download/(\d+)/(\w+)/?$`)
+
+// Download copies a book's file to w. Asking for a kepub CWA doesn't have makes
+// CWA convert the epub and keep the result, as a Kobo's own download does.
+func (c *CWA) Download(ctx context.Context, id int, format string, w io.Writer) error {
+	return c.copy(ctx, c.base.JoinPath("opds", "download", strconv.Itoa(id), format).String()+"/", w, "download")
+}
+
+func (c *CWA) Cover(ctx context.Context, id int, w io.Writer) error {
+	return c.copy(ctx, c.base.JoinPath("opds", "cover", strconv.Itoa(id)).String(), w, "cover")
+}
+
+func (c *CWA) copy(ctx context.Context, target string, w io.Writer, op string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth(c.user, c.password)
+	// A first kepub download waits for CWA to convert the book.
+	client := &http.Client{Timeout: 3 * time.Minute, CheckRedirect: c.http.CheckRedirect}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("cwa: %s: %w", op, unwrapURL(err))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("cwa: %s: status %d", op, resp.StatusCode)
+	}
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		return fmt.Errorf("cwa: %s: %w", op, err)
+	}
+	return nil
+}
+
 // State is a book's reading state as CWA's Kobo API gives it.
 type State struct {
 	Status        string
 	Percent       *float64
 	SourcePercent *float64
 	Located       bool // the bookmark has a place in the book, so the Kobo has opened it
+	Location      Location
+	Modified      time.Time // when the bookmark last changed, zero if CWA didn't say
+}
+
+// Location is a Kobo's place in a book: a koboSpan's id, "KoboSpan", and the
+// chapter's path inside the kepub.
+type Location struct {
+	Value, Type, Source string
 }
 
 type stateJSON struct {
 	EntitlementID   string `json:"EntitlementId"`
 	CurrentBookmark *struct {
-		ProgressPercent              *float64 `json:"ProgressPercent"`
-		ContentSourceProgressPercent *float64 `json:"ContentSourceProgressPercent"`
-		Location                     *struct {
-			Value string `json:"Value"`
-		} `json:"Location"`
+		ProgressPercent              *float64  `json:"ProgressPercent"`
+		ContentSourceProgressPercent *float64  `json:"ContentSourceProgressPercent"`
+		LastModified                 string    `json:"LastModified"`
+		Location                     *Location `json:"Location"`
 	} `json:"CurrentBookmark"`
 	StatusInfo *struct {
 		Status string `json:"Status"`
@@ -141,7 +203,10 @@ func (c *CWA) State(ctx context.Context, token, uuid string) (State, error) {
 	}
 	if b := states[0].CurrentBookmark; b != nil {
 		st.Percent, st.SourcePercent = b.ProgressPercent, b.ContentSourceProgressPercent
-		st.Located = b.Location != nil && b.Location.Value != ""
+		st.Modified, _ = time.Parse(time.RFC3339, b.LastModified)
+		if b.Location != nil && b.Location.Value != "" {
+			st.Located, st.Location = true, *b.Location
+		}
 	}
 	return st, nil
 }
@@ -157,9 +222,19 @@ func (c *CWA) SetStatus(ctx context.Context, token, uuid string, current State, 
 	if source == nil {
 		source = &zero
 	}
+	return c.putState(ctx, token, uuid, map[string]any{"ProgressPercent": *percent, "ContentSourceProgressPercent": *source}, status)
+}
+
+// SetPlace moves the reader's place, for a book read further on their phone.
+// The Kobo takes it on its next sync.
+func (c *CWA) SetPlace(ctx context.Context, token, uuid string, at Location, percent, sourcePercent float64, status string) error {
+	return c.putState(ctx, token, uuid, map[string]any{"ProgressPercent": percent, "ContentSourceProgressPercent": sourcePercent, "Location": at}, status)
+}
+
+func (c *CWA) putState(ctx context.Context, token, uuid string, bookmark map[string]any, status string) error {
 	body, err := json.Marshal(map[string]any{"ReadingStates": []map[string]any{{
 		"EntitlementId":   uuid,
-		"CurrentBookmark": map[string]any{"ProgressPercent": *percent, "ContentSourceProgressPercent": *source},
+		"CurrentBookmark": bookmark,
 		"Statistics":      nil,
 		"StatusInfo":      map[string]any{"Status": status, "LastModified": time.Now().UTC().Format(time.RFC3339)},
 	}}})

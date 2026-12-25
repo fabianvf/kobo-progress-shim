@@ -272,6 +272,9 @@ func reportDate(lastModified string) string {
 // identify keeps a result only once it's final, so a failed lookup or Hardcover
 // call is tried again on the book's next progress.
 func (w *Worker) identify(ctx context.Context, b *store.Book, p capture.Progress) {
+	if p.Library && b.Lookup != "found" {
+		b.Lookup = "not_found"
+	}
 	if b.Lookup != "found" && b.Lookup != "not_found" {
 		meta, err := w.kobo.Metadata(ctx, p.EntitlementID, p.Headers)
 		switch {

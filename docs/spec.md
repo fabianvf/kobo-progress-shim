@@ -109,7 +109,7 @@ Hardcover to CWA, so the Kobo shows what Hardcover has as read:
   user's token, unless the Kobo is partway through it. The Kobo picks it up on its
   next sync.
 - Only a Finished the sync set is ever undone, when Hardcover no longer has the
-  book as read. Progress is never copied. Store and Libby books aren't covered.
+  book as read. Hardcover's progress is never copied over the Kobo's. Store and Libby books aren't covered.
 - Needs `CWA_USER`, `CWA_PASSWORD` and an account with a Kobo token. `DRY_RUN`
   applies.
 
@@ -125,6 +125,17 @@ Collections, downloads and setup:
 - A setup page on `SETUP_ADDR` at `SETUP_PATH` (default `/setup/`), behind Cloudflare Access, takes a Hardcover key,
   makes the CWA user with shelf-only sync, and shows the Kobo's `api_endpoint`.
   Needs `ACCOUNTS_KEY`, `ACCESS_TEAM`, `ACCESS_AUD` and `PUBLIC_URL`.
+
+Phone reading, off unless `PHONE_ADDR` is set:
+
+- `/phone/books` is an OPDS feed of the reader's shelves and `/phone/sync` a
+  KOReader sync server, for Readest. `PHONE_PATH` changes the prefix and
+  `PHONE_CACHE` (default `/data/phone`) is where books are kept, up to 256 MB.
+- Each reader makes and removes their own login on the setup page, which also has
+  the instructions. The path must skip Cloudflare Access, so the login is the only
+  guard.
+- Progress goes to Hardcover like a Kobo's. The place in the book goes to the Kobo
+  through CWA, forward only, and from the Kobo to the phone.
 
 Activity page, on the admin port: recent events, last write result per book, and
 the review queue with a field for a Hardcover book id or URL. Nothing else on that
@@ -151,6 +162,7 @@ Hardcover token is logged or stored.
 - A newly added Libby or store book appearing in sync with metadata.
 - A rating on a Libby or store book. Only a CWA book's rating has been seen, and its
   id matched its EntitlementId.
+- Readest against the phone server, and the Kobo moving to a place from the phone.
 - Hardcover's rate limits. The docs page returned 403 and the limit is from a search
   excerpt. A burst of about 15 requests got a 429.
 - Whether `/v1/initialization` listing `library_sync` at storeapi.kobo.com matters.
