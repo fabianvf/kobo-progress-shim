@@ -94,10 +94,10 @@ file internal/place/place.go
 sha256 80c9fc9c3323584d39de06bad0df345df9daa89abef8c531e8b419b03292e968
 end internal/place/place.go
 file internal/setup/access.go
-sha256 5197240bc59263338ca777ea137570436272fb947582c606f87704ee072de549
+sha256 76b9fc48bab92aed4a9716ca47d960e1f244fc2bddd520002cff87b4e7df3438
 end internal/setup/access.go
 file internal/setup/page.go
-sha256 6d6a0e0b14ef822cc5ef5ad8a5ac1e8d63d9258e9a71b1be389464ed21f79c1d
+sha256 955f0f2cc55953ef3ef588ce7e6e212198dc121c9c52df20fddd375f5df933db
 end internal/setup/page.go
 file internal/store/phone.go
 sha256 c8c78aad910bf627f8cd1296607e1b888ad5e001d0bc2dca25a628497cfaad91

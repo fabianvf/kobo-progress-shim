@@ -266,6 +266,14 @@ The OPDS feed has no identifiers, so CWA books match on title and author only.
 The library list uses the claude-robot CWA account over OPDS basic auth. It can't
 read anyone's status, which is why the Kobo token is needed as well.
 
+Access's signing keys are fetched on the first sign-in after a start. That fetch
+must outlive the request that began it, and a failed one mustn't start the
+once-a-minute limit. A browser drops a request it began while the address was being
+typed, and that refused every sign-in for the next minute, which is the likely
+cause of Fabian's phone being refused just after v0.8.0 started (2026-12-25). A
+remembered Access session skips the login page, so no login prompt doesn't mean
+Access was skipped.
+
 ## DECISION
 
 CWA's Kobo state endpoint rather than writing app.db, 2026-11-03. It runs CWA's

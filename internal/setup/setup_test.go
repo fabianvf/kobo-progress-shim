@@ -345,3 +345,32 @@ func TestPhoneLogin(t *testing.T) {
 		t.Fatalf("resp %v, err %v", resp, err)
 	}
 }
+
+// A phone's browser starts loading a page as its address is typed, then drops
+// that request for the real one.
+func TestADroppedRequestDoesNotBlockSigningIn(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	asked := make(chan struct{}, 9)
+	certs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		time.Sleep(50 * time.Millisecond)
+		json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
+			"kid": "k1", "kty": "RSA",
+			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+		}}})
+	}))
+	defer certs.Close()
+	a := NewAccess(certs.URL, "aud-1")
+	token := signed(t, key, map[string]any{"aud": "aud-1", "iss": certs.URL, "exp": time.Now().Add(time.Hour).Unix(), "email": "b@example.com"})
+	ctx, drop := context.WithCancel(context.Background())
+	go func() { <-asked; drop() }()
+	first := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	first.Header.Set("Cf-Access-Jwt-Assertion", token)
+	a.Email(first)
+	second := httptest.NewRequest(http.MethodGet, "/", nil)
+	second.Header.Set("Cf-Access-Jwt-Assertion", token)
+	if email, err := a.Email(second); err != nil || email != "b@example.com" {
+		t.Fatalf("email %q, err %v", email, err)
+	}
+}

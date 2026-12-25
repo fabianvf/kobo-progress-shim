@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"slices"
@@ -100,7 +101,8 @@ func decodePart(part string, out any) error {
 }
 
 // key returns the signing key by id, refetching the team's keys when one is
-// unknown, at most once a minute, since Access rotates them.
+// unknown, at most once a minute, since Access rotates them. A fetch that fails
+// doesn't count, and goes on if the browser drops the request that started it.
 func (a *Access) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -110,8 +112,7 @@ func (a *Access) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	if a.now().Sub(a.fetched) < time.Minute {
 		return nil, errNoIdentity
 	}
-	a.fetched = a.now()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.team+"/cdn-cgi/access/certs", nil)
+	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodGet, a.team+"/cdn-cgi/access/certs", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +121,9 @@ func (a *Access) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("setup: Access keys: status %d", resp.StatusCode)
+	}
 	var set struct {
 		Keys []struct {
 			Kid string `json:"kid"`
@@ -131,7 +135,7 @@ func (a *Access) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&set); err != nil {
 		return nil, errors.New("setup: Access keys unreadable")
 	}
-	a.keys = map[string]*rsa.PublicKey{}
+	a.keys, a.fetched = map[string]*rsa.PublicKey{}, a.now()
 	for _, k := range set.Keys {
 		n, errN := base64.RawURLEncoding.DecodeString(k.N)
 		e, errE := base64.RawURLEncoding.DecodeString(k.E)
