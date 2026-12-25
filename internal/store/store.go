@@ -107,6 +107,21 @@ CREATE TABLE IF NOT EXISTS library_list_added (
 	user TEXT NOT NULL,
 	hardcover_id INTEGER NOT NULL,
 	PRIMARY KEY (user, hardcover_id)
+);
+CREATE TABLE IF NOT EXISTS phone_logins (
+	user TEXT PRIMARY KEY,
+	sealed BLOB NOT NULL,
+	seen TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS phone_files (
+	document TEXT PRIMARY KEY,
+	entitlement_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS phone_places (
+	user TEXT NOT NULL,
+	entitlement_id TEXT NOT NULL,
+	data TEXT NOT NULL,
+	PRIMARY KEY (user, entitlement_id)
 );`
 
 // Before accounts, books were keyed by entitlement id alone. Their rows move

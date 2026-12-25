@@ -8,6 +8,7 @@ covers:
 see_also:
   - arch-matching
   - arch-kobo-traffic
+  - arch-phone
 ---
 # Accounts, setup and the Hardcover to CWA sync
 
@@ -114,7 +115,8 @@ with downloads on, and before the collections, whose Kobo copy of the list it
 keeps in step.
 
 Progress goes to CWA only for a copy the Kobo has never opened, with no bookmark
-location. After that the Kobo owns its place in the book.
+location. After that the Kobo owns its place in the book, except that the reader's
+own phone can move it forward to an exact place (arch-phone).
 
 Want to Read downloads one book at a time, never an author, and never queues a
 book LazyLibrarian already has Open, Have, Wanted, Snatched or Processed. Only
@@ -137,7 +139,9 @@ keys with the application's AUD, issuer and expiry. On the LAN the setup port ca
 be reached without passing Access, so a bare email header proves nothing. Each
 email gets one account and can only see or change its own. A configured account
 with an email (ACCOUNT_EMAIL, or email in ACCOUNTS_FILE) is shown on the page but
-not changed there, and setup won't make that email a second account. Accounts made there
+not changed there, and setup won't make that email a second account. The page also
+makes, replaces and removes the reader's phone login (arch-phone), for configured
+accounts too. Accounts made there
 are sealed with ACCOUNTS_KEY, which the store never holds, and can't claim a Kobo
 a configured account already has. The page tells the reader to browse CWA with its
 "Home account" button, and warns when Hardcover refuses their saved key, which is
@@ -330,3 +334,4 @@ it leaves every synced collection, and LazyLibrarian's Hardcover source.
 - [arch-matching.md](arch-matching.md) - how the matches this relies on are made,
   and the writes the worker sends.
 - [arch-kobo-traffic.md](arch-kobo-traffic.md) - what reaches CWA from the Kobo.
+- [arch-phone.md](arch-phone.md) - reading the same shelves on a phone.

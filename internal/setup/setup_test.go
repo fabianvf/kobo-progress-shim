@@ -21,6 +21,7 @@ import (
 
 	"github.com/fabianvf/kobo-progress-shim/internal/accounts"
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
+	"github.com/fabianvf/kobo-progress-shim/internal/phone"
 )
 
 type fixedIdentity string
@@ -45,6 +46,23 @@ type nextUps map[string]bool
 func (n nextUps) NextUp(_ context.Context, user string) (bool, error) { return n[user], nil }
 func (n nextUps) SetNextUp(_ context.Context, user string, on bool) error {
 	n[user] = on
+	return nil
+}
+
+type phones map[string]phone.Login
+
+func (p phones) Login(_ context.Context, user string) (phone.Login, bool, error) {
+	l, ok := p[user]
+	return l, ok, nil
+}
+
+func (p phones) NewLogin(_ context.Context, user string) error {
+	p[user] = phone.Login{Username: "reader-1", Password: "pw<" + user}
+	return nil
+}
+
+func (p phones) RemoveLogin(_ context.Context, user string) error {
+	delete(p, user)
 	return nil
 }
 
@@ -97,7 +115,7 @@ func server(t *testing.T, id Identity, reg *accounts.Registry, cwa CWA) *prefixe
 	}
 	seen := func(context.Context, string) (time.Time, error) { return time.Time{}, nil }
 	mux := http.NewServeMux()
-	New(id, reg, hc, cwa, seen, nextUps{}, "https://library.example").Register(mux, "/setup")
+	New(id, reg, hc, cwa, seen, nextUps{}, "https://library.example").WithPhone(phones{}, "/phone").Register(mux, "/setup")
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return &prefixed{s, s.URL + "/setup/"}
@@ -295,5 +313,35 @@ func TestNextUpSwitch(t *testing.T) {
 	s = server(t, fixedIdentity("stranger@example.com"), reg, &fakeCWA{})
 	if page := body(t, func() (*http.Response, error) { return http.PostForm(s.URL+"next-up", url.Values{"on": {"1"}}) }); !strings.Contains(page, "Connect Hardcover first") {
 		t.Fatalf("page = %s", page)
+	}
+}
+
+func TestPhoneLogin(t *testing.T) {
+	reg := registry(t)
+	s := server(t, fixedIdentity("fabian@example.com"), reg, &fakeCWA{})
+	post := func(do string) string {
+		return body(t, func() (*http.Response, error) { return http.PostForm(s.URL+"phone", url.Values{"do": {do}}) })
+	}
+	if page := body(t, func() (*http.Response, error) { return http.Get(s.URL) }); !strings.Contains(page, "Set up my phone") || strings.Contains(page, "phone-password") {
+		t.Fatalf("page = %s", page)
+	}
+	page := post("new")
+	for _, want := range []string{"https://library.example/phone/books", "https://library.example/phone/sync", "reader-1", "pw&lt;" + accounts.Key("f"), "hasn't connected yet"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q on the page", want)
+		}
+	}
+	if page := post("off"); !strings.Contains(page, "Set up my phone") {
+		t.Fatalf("page = %s", page)
+	}
+	stranger := server(t, fixedIdentity("new@example.com"), reg, &fakeCWA{})
+	if page := body(t, func() (*http.Response, error) {
+		return http.PostForm(stranger.URL+"phone", url.Values{"do": {"new"}})
+	}); !strings.Contains(page, "Connect Hardcover first") {
+		t.Fatalf("page = %s", page)
+	}
+	nobody := server(t, fixedIdentity(""), reg, &fakeCWA{})
+	if resp, err := http.PostForm(nobody.URL+"phone", url.Values{"do": {"new"}}); err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("resp %v, err %v", resp, err)
 	}
 }

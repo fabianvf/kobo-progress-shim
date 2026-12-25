@@ -144,6 +144,14 @@ func (r *Registry) seal(a Account) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return r.Seal(plain)
+}
+
+// Seal encrypts a secret for the store with the accounts' key.
+func (r *Registry) Seal(plain []byte) ([]byte, error) {
+	if r.aead == nil {
+		return nil, errors.New("accounts: setup is off")
+	}
 	nonce := make([]byte, r.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
@@ -151,12 +159,20 @@ func (r *Registry) seal(a Account) ([]byte, error) {
 	return r.aead.Seal(nonce, nonce, plain, nil), nil
 }
 
-func (r *Registry) open(data []byte) (Account, error) {
+// Open undoes Seal.
+func (r *Registry) Open(data []byte) ([]byte, error) {
+	if r.aead == nil {
+		return nil, errors.New("accounts: setup is off")
+	}
 	n := r.aead.NonceSize()
 	if len(data) < n {
-		return Account{}, errors.New("short")
+		return nil, errors.New("short")
 	}
-	plain, err := r.aead.Open(nil, data[:n], data[n:], nil)
+	return r.aead.Open(nil, data[:n], data[n:], nil)
+}
+
+func (r *Registry) open(data []byte) (Account, error) {
+	plain, err := r.Open(data)
 	if err != nil {
 		return Account{}, err
 	}

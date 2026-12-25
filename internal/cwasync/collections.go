@@ -49,6 +49,19 @@ func (s *Syncer) notice(ctx context.Context, a Account) error {
 	return s.keep(ctx, a, c, ok, wantCollection{key: keyNotice, name: name})
 }
 
+// OnPhone says whether a collection is shown on a reader's phone, and whether
+// the phone downloads its books by itself. Want to Read isn't: it can hold over a
+// thousand books.
+func OnPhone(key string) (show, download bool) {
+	switch key {
+	case keyNotice:
+		return false, false
+	case keyNextUp, "status:" + strconv.Itoa(statusReadingID):
+		return true, true
+	}
+	return true, false
+}
+
 var statusCollections = []struct {
 	status int
 	name   string

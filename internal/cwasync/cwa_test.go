@@ -274,3 +274,30 @@ func TestAdoptUserKeepsWhatItDoesntSet(t *testing.T) {
 		t.Fatalf("saved\n%v\nwant\n%v", saved, want)
 	}
 }
+
+func TestSetPlaceSendsTheLocation(t *testing.T) {
+	var sent map[string]any
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			json.NewDecoder(r.Body).Decode(&sent)
+			w.Write([]byte("{}"))
+			return
+		}
+		w.Write([]byte(`[{"EntitlementId":"u","StatusInfo":{"Status":"Reading"},"CurrentBookmark":{"ProgressPercent":72,"ContentSourceProgressPercent":69,"LastModified":"2026-12-25T15:05:24Z","Location":{"Source":"OEBPS/c.xhtml","Type":"KoboSpan","Value":"kobo.41.1"}}}]`))
+	}))
+	defer s.Close()
+	base, _ := url.Parse(s.URL + "/")
+	c := NewCWA(base, "robot", "pw")
+	st, err := c.State(context.Background(), "tok", "u")
+	want := Location{Value: "kobo.41.1", Type: "KoboSpan", Source: "OEBPS/c.xhtml"}
+	if err != nil || !st.Located || st.Location != want || st.Modified.Unix() != 1798211124 {
+		t.Fatalf("state %+v, err %v", st, err)
+	}
+	if err := c.SetPlace(context.Background(), "tok", "u", want, 80, 10, "Reading"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(sent["ReadingStates"].([]any)[0].(map[string]any)["CurrentBookmark"])
+	if string(got) != `{"ContentSourceProgressPercent":10,"Location":{"Source":"OEBPS/c.xhtml","Type":"KoboSpan","Value":"kobo.41.1"},"ProgressPercent":80}` {
+		t.Fatalf("bookmark %s", got)
+	}
+}
