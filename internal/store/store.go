@@ -122,6 +122,13 @@ CREATE TABLE IF NOT EXISTS phone_places (
 	entitlement_id TEXT NOT NULL,
 	data TEXT NOT NULL,
 	PRIMARY KEY (user, entitlement_id)
+);
+CREATE TABLE IF NOT EXISTS phone_shelves (
+	user TEXT NOT NULL,
+	entitlement_id TEXT NOT NULL,
+	shelf TEXT NOT NULL,
+	since TEXT NOT NULL,
+	PRIMARY KEY (user, entitlement_id)
 );`
 
 // Before accounts, books were keyed by entitlement id alone. Their rows move

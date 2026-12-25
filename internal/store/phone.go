@@ -155,3 +155,31 @@ func (s *Store) WaitingPhonePlaces(ctx context.Context) ([]PhonePlace, error) {
 	}
 	return out, rows.Err()
 }
+
+// PhoneShelves saves which shelf each book is on now, and returns when each got
+// there, now for one that's new or moved.
+func (s *Store) PhoneShelves(ctx context.Context, user string, shelves map[string]string, now time.Time) (map[string]time.Time, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	out := map[string]time.Time{}
+	for id, shelf := range shelves {
+		var since string
+		err := tx.QueryRowContext(ctx, `SELECT since FROM phone_shelves WHERE user = ? AND entitlement_id = ? AND shelf = ?`, user, id, shelf).Scan(&since)
+		if err == nil {
+			out[id], _ = time.Parse(time.RFC3339, since)
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		out[id] = now
+		if _, err := tx.ExecContext(ctx, `INSERT INTO phone_shelves (user, entitlement_id, shelf, since) VALUES (?, ?, ?, ?)
+			ON CONFLICT (user, entitlement_id) DO UPDATE SET shelf = excluded.shelf, since = excluded.since`, user, id, shelf, now.UTC().Format(time.RFC3339)); err != nil {
+			return nil, err
+		}
+	}
+	return out, tx.Commit()
+}

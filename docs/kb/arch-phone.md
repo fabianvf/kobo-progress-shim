@@ -61,6 +61,15 @@ Readest downloads new books by itself only from the feed linked as
 Next Up. Without that link it would crawl every shelf and download every book ever
 read. It follows `next` links too, so a page limit doesn't limit downloads.
 
+Readest has its own bookshelf and knows nothing of Hardcover's, so each entry's one
+Atom category is its shelf (cwasync.MainShelf: Currently Reading, Next Up, Want to
+Read, Read, then a list). Readest saves that as the book's subject, replacing the
+file's, and "Group by... > Subjects" makes folders of it. It only reads an entry
+again when `updated` moves and the reader has "Download updated items again" on, so
+phone_shelves saves when a book changed shelf and `updated` is the later of that and
+CWA's date. Don't pass that date to files.open: the file hasn't changed. A finished
+book leaves Reading Now, so Readest never hears and keeps its last folder.
+
 Readest tries KOReader's headers first, X-Auth-Key being the password's MD5, then
 basic auth. After a 401 it tries to register, and shows a 402 there as "Invalid
 credentials".

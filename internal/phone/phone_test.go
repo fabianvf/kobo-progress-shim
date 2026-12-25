@@ -268,6 +268,36 @@ func TestFeedHoldsTheReadersShelves(t *testing.T) {
 	}
 }
 
+func TestBooksCarryTheirShelf(t *testing.T) {
+	r := start(t)
+	ctx := context.Background()
+	put := func(key, name string, items ...string) {
+		r.store.PutCollection(ctx, r.user, store.Collection{Key: key, Name: name, Items: items})
+	}
+	put("all", "Hardcover", "u-want", "u-read")
+	put("status:2", "Currently Reading")
+	put("next-up", "Next Up", "u-want")
+	put("status:1", "Want to Read", "u-want")
+	put("status:3", "Read")
+	put("list:9", "Favourites", "u-want", "u-read")
+	see := func(path, shelf, updated string) {
+		t.Helper()
+		_, feed := r.call("GET", path, "")
+		if strings.Count(feed, "<category") != 1 || !strings.Contains(feed, `<category term="`+shelf+`" label="`+shelf+`">`) || !strings.Contains(feed, "<updated>"+updated+"</updated><author>") {
+			t.Fatalf("want %s since %s in %s", shelf, updated, feed)
+		}
+	}
+	see("/books/now", "Next Up", "2026-12-25T12:00:00Z")
+	r.clock = r.clock.Add(time.Hour)
+	see("/books/now", "Next Up", "2026-12-25T12:00:00Z") // no move, so no new download
+	put("status:2", "Currently Reading", "u-want")
+	see("/books/now", "Currently Reading", "2026-12-25T13:00:00Z")
+	r.cwa.more = []cwasync.Book{{UUID: "u-new", Title: "New", Authors: []string{"Ann"}, ID: 9, Epub: true, Updated: "2027-01-01T00:00:00+00:00"}}
+	put("status:3", "Read", "u-new")
+	r.clock = r.clock.Add(time.Hour)
+	see("/books/shelf/status:3", "Read", "2027-01-01T00:00:00+00:00") // a new file still counts
+}
+
 func TestLongShelvesComeInPages(t *testing.T) {
 	r := start(t)
 	var items []string
