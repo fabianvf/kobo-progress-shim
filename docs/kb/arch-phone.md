@@ -20,7 +20,8 @@ and Kobo.
 
 The phone path skips Cloudflare Access, since an app can't sign in there, so this
 login is all that guards it. Every route but `users/create`, which only refuses,
-goes through signedIn. A login opens the reader's own shelves and places and
+and `auth/login`, which only checks a login, goes through signedIn. The token
+`auth/login` gives is the login itself, so replacing the login stops it too. A login opens the reader's own shelves and places and
 nothing else: never CWA, setup, a Hardcover key or another reader's books. It's
 random, sealed with ACCOUNTS_KEY, one per reader, and replaced or removed on the
 setup page.
@@ -36,7 +37,8 @@ the kepub CWA made from it, whose elements differ but whose text doesn't. Don't
 map between them by element path or by percent.
 
 The phone names a book by its file's checksum, so the checksum of the exact bytes
-sent is saved before they're sent (phone_files). A book from anywhere else is
+sent is saved before they're sent (phone_files). A book listed through library.go goes
+by the hash it was listed with instead, saved the same way. A book from anywhere else is
 accepted and ignored.
 
 The place the shim last sent to the Kobo is saved (PushedValue, PushedSource). CWA
@@ -66,11 +68,30 @@ book's subject, over the genres in the file. As of v0.12.26 nothing in a feed or
 file sets Readest's Groups or read status. Only the reader does, or its file sync
 (WebDAV and the like), which needs a paid plan.
 
-Readest's main branch, though not v0.12.26, lists a BookOrbit server's whole library
-without downloading it, with tags, genres, progress and read status, free. Its tags
-can be grouped by. Books that came from an OPDS catalog keep their own tags there,
-because Readest counts them as edited by hand, so such books have to be deleted from
-the phone first.
+library.go answers the few BookOrbit calls Readest makes, under `/phone/api/v1`, so
+Readest can list the whole library without downloading it. The server URL to enter is
+`/phone` itself. Readest has this on its main branch since 2026-12-17 but not in
+v0.12.26, so the setup page doesn't mention it yet. When a release has it, the page
+should offer it in place of the catalog and KOReader Sync, which it covers.
+
+- Each shelf is a library, which a reader can leave out, and a tag, for "Group by... >
+  Tags". The collection of everything is neither. Readest adds the tags to the book's
+  subjects as well, after the genres.
+- Readest replaces the book's series and subjects with what it's sent. Genres come from
+  CWA's feed, where only 33 of 143 books had any (2026-12-25). It has no series, so
+  those are lost.
+- It keeps the first status and progress it gets, so only "read" and a percent are sent,
+  never "unread" or "reading", which would then stick. The tags do keep up.
+- Its book id is the file's hash, which it never checks against the file. The hash is
+  the first in phone_files, or one made from the book's id, and mustn't change once
+  sent: Readest would take it for a new file.
+- A book already there from an OPDS catalog never gets tags, because Readest counts it
+  as edited by hand. It has to be deleted from the phone first.
+- Nothing downloads by itself. A tap does it.
+- A book missing from an answer is taken off the phone unless it's downloaded, so an
+  error must stay an error and never become a short list.
+- Highlights, statistics and hand-set statuses aren't kept. The highlight answer names
+  the book in neither list, so Readest doesn't mark them synced.
 
 Readest tries KOReader's headers first, X-Auth-Key being the password's MD5, then
 basic auth. After a 401 it tries to register, and shows a 402 there as "Invalid
@@ -109,7 +130,11 @@ Ruin came back unchanged through the epub, and the feed, a download and a cover
 worked against the real CWA. A real state PUT that day held Type KoboSpan, Value
 kobo.41.1 and Source OEBPS/chapter059.xhtml, the form sent here.
 
-Not yet seen live: Readest itself against this server, and a Kobo moving to a place
+On 2026-12-25 Readest's own sync code, main at 25d01ab bundled with its app parts
+stubbed, ran against library.go with test books: it signed in, listed, downloaded, sent
+and fetched a place, and followed a book to another shelf.
+
+Not yet seen live: the Readest app using library.go, and a Kobo moving to a place
 the shim sent.
 
 ## SEE ALSO

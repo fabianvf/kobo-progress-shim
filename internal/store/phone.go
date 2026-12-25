@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/md5"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"time"
@@ -64,6 +66,46 @@ func (s *Store) PutPhoneFile(ctx context.Context, document, id string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO phone_files (document, entitlement_id) VALUES (?, ?)
 		ON CONFLICT (document) DO UPDATE SET entitlement_id = excluded.entitlement_id`, document, id)
 	return err
+}
+
+// PhoneDocuments returns the one checksum a phone should know each book by: the
+// first saved, so it never changes once a phone has it. A book nobody has
+// downloaded gets one made from its id, because the real one needs the file, and
+// fetching a whole library to list it would take CWA many minutes. The phone never
+// compares it with the file.
+func (s *Store) PhoneDocuments(ctx context.Context, ids []string) (map[string]string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	out := map[string]string{}
+	rows, err := tx.QueryContext(ctx, `SELECT document, entitlement_id FROM phone_files ORDER BY rowid DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var document, id string
+		if err := rows.Scan(&document, &id); err != nil {
+			return nil, err
+		}
+		out[id] = document
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if out[id] != "" {
+			continue
+		}
+		sum := md5.Sum([]byte("library book " + id))
+		out[id] = hex.EncodeToString(sum[:])
+		if _, err := tx.ExecContext(ctx, `INSERT INTO phone_files (document, entitlement_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, out[id], id); err != nil {
+			return nil, err
+		}
+	}
+	return out, tx.Commit()
 }
 
 // PhonePlace is where a reader's phone last was in a book, and what's still to

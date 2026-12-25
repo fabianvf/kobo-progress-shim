@@ -48,6 +48,7 @@ type Book struct {
 	Cover   bool
 	Updated string
 	Summary string
+	Genres  []string
 }
 
 type feed struct {
@@ -59,6 +60,10 @@ type feed struct {
 		Authors []struct {
 			Name string `xml:"name"`
 		} `xml:"author"`
+		Categories []struct {
+			Scheme string `xml:"scheme,attr"`
+			Label  string `xml:"label,attr"`
+		} `xml:"category"`
 		Links []struct {
 			Rel  string `xml:"rel,attr"`
 			Href string `xml:"href,attr"`
@@ -103,6 +108,11 @@ func (c *CWA) Books(ctx context.Context) ([]Book, error) {
 			}
 			for _, a := range e.Authors {
 				b.Authors = append(b.Authors, a.Name)
+			}
+			for _, c := range e.Categories {
+				if !strings.HasPrefix(c.Scheme, "custom_column:") { // CWA sends those here too
+					b.Genres = append(b.Genres, c.Label)
+				}
 			}
 			books = append(books, b)
 		}

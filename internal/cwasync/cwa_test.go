@@ -19,7 +19,7 @@ const page1 = `<feed xmlns="http://www.w3.org/2005/Atom">
 </feed>`
 
 const page2 = `<feed xmlns="http://www.w3.org/2005/Atom">
-<entry><title>Evershore</title><id>urn:uuid:aaaaaaaa-0000-0000-0000-000000000000</id><author><name>Brandon Sanderson</name></author><author><name>Janci Patterson</name></author></entry>
+<entry><title>Evershore</title><id>urn:uuid:aaaaaaaa-0000-0000-0000-000000000000</id><category scheme="http://www.bisg.org/standards/bisac_subject/index.html" term="Fantasy" label="Fantasy"/><category scheme="custom_column:x" term="x" label="1"/><author><name>Brandon Sanderson</name></author><author><name>Janci Patterson</name></author></entry>
 </feed>`
 
 func TestBooksFollowsPages(t *testing.T) {
@@ -40,7 +40,7 @@ func TestBooksFollowsPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(books) != 2 || books[0].UUID != "3170863a-f50b-4453-b7fd-a36abe72d1f1" || len(books[1].Authors) != 2 {
+	if len(books) != 2 || books[0].UUID != "3170863a-f50b-4453-b7fd-a36abe72d1f1" || len(books[1].Authors) != 2 || fmt.Sprint(books[1].Genres) != "[Fantasy]" {
 		t.Fatalf("books = %+v", books)
 	}
 }

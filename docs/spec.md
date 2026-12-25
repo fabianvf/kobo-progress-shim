@@ -131,6 +131,8 @@ Phone reading, off unless `PHONE_ADDR` is set:
 - `/phone/books` is an OPDS feed of the reader's shelves and `/phone/sync` a
   KOReader sync server, for Readest. `PHONE_PATH` changes the prefix and
   `PHONE_CACHE` (default `/data/phone`) is where books are kept, up to 256 MB.
+- `/phone/api/v1` answers the BookOrbit calls Readest makes to list a whole library
+  with its shelves, genres and read status. No Readest release uses it yet.
 - Each reader makes and removes their own login on the setup page, which also has
   the instructions. The path must skip Cloudflare Access, so the login is the only
   guard.
