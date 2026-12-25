@@ -82,6 +82,6 @@ Sizes are estimates (4 chars/token). `->` is an outbound edge; `gated by` must b
 - **INVARIANT**: (+4 more, in the article)
 - **GOTCHA**: Readest reports about every 5 seconds while reading.
 - **GOTCHA**: Readest downloads new books by itself only from the feed linked as `http://opds-spec.org/sort/new`.
-- **GOTCHA**: Readest has its own bookshelf and knows nothing of Hardcover's, so each entry's one Atom category is its shelf (cwasync.MainShelf: Currently Reading...
-- **GOTCHA**: (+3 more, in the article)
+- **GOTCHA**: Don't put the shelf in the feed's Atom category.
+- **GOTCHA**: (+4 more, in the article)
 

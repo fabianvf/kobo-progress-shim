@@ -164,10 +164,8 @@ Call it <b>Library</b> and fill in:
 {{template "copy" (line "OPDS URL" "phone-books" .PhoneBooks)}}
 {{template "copy" (line "Username" "phone-user" .PhoneUser)}}
 {{template "copy" (line "Password" "phone-password" .PhonePassword)}}
-Set <b>New books</b> to <b>Download</b>, and turn on <b>Download updated items again</b> just below it. Books in Currently Reading and Next Up then download by themselves when Readest opens. The first time can take a few minutes, so keep Readest open until they're all there.</li>
+Set <b>New books</b> to <b>Download</b>. Books in Currently Reading and Next Up then download by themselves when Readest opens. The first time can take a few minutes, so keep Readest open until they're all there.</li>
 <li><b>Get anything else.</b> Want to Read, Read and your lists don't download by themselves. To get a book from one, go to <b>Settings</b> → <b>Integrations</b> → <b>OPDS Catalogs</b>, open <b>Library</b>, pick a shelf and tap the book.</li>
-<li><b>Sort them into shelves.</b> On Readest's bookshelf, open the <b>⋯</b> menu → <b>Group by...</b> → <b>Subjects</b>.
-Your books go into folders like Currently Reading and Next Up. A book moves to its new folder when Readest checks the catalog, which it does when it opens. One you finish stays in its folder until you delete it from Readest.</li>
 <li><b>Sync your place.</b> Go to <b>Settings</b> → <b>Integrations</b>, open <b>KOReader Sync</b> and fill in this address, with the same username and password as above:
 {{template "copy" (line "Server URL" "phone-sync" .PhoneSync)}}
 Press <b>Connect</b>. Then set <b>Sync Strategy</b> to <b>Always use latest</b>, and leave <b>Checksum Method</b> on <b>File Content</b>.</li>
@@ -181,7 +179,7 @@ Press <b>Connect</b>. Then set <b>Sync Strategy</b> to <b>Always use latest</b>,
 <li>Only books downloaded from this catalog sync. Libby loans and books bought from Kobo stay on the Kobo.</li>
 </ul>
 <details><summary>Some books are missing</summary><p>Downloads stop if Readest closes or goes to the background. Open it again and leave it open for a few minutes, and it carries on. A book also has to be in the library: one you've just added on Hardcover can take a day to arrive.</p></details>
-<details><summary>My books aren't in folders</summary><p>Check that <b>Download updated items again</b> is on for the Library catalog and that the bookshelf is grouped by <b>Subjects</b>. Then close Readest and open it again.</p></details>
+<details><summary>My books aren't in folders, or all say unread</summary><p>Readest keeps its own bookshelf and can't take your Hardcover shelves or what you've read from the library yet. A book counts as unread there until you open it, and then it goes to your place. To make folders yourself, press and hold a book, pick any others, and tap <b>Group</b>.</p></details>
 <details><summary>My place didn't move</summary><p>Check the phone was online when you stopped reading. If the book was already in Readest from somewhere else, delete it there and download it again from the Library catalog. If the Kobo had the book open while it synced, close the book, sync, and open it again.</p></details>
 <details><summary>Lost your phone, or want to turn this off?</summary><p>A new login stops the old one working at once, and you'll need to put the new one in Readest in both places. Turning it off leaves books already on the phone there.</p>
 <form method="post" action="phone"><p><button class="button" name="do" value="new">Make a new login</button> <button class="button" name="do" value="off">Turn off phone reading</button></p></form></details>
