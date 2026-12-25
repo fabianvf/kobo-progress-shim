@@ -40,7 +40,7 @@ file internal/cwasync/collections.go
 sha256 b611bbd5927f476606a6b946db977d3ad4ffacccd1edf60159f2b24ca3a1a89e
 end internal/cwasync/collections.go
 file internal/cwasync/cwa.go
-sha256 fc591f47f82e1b76375c6f458725b2b06275d4ae4c969f2db307fe9af57303e4
+sha256 348e98ca4b76e4c41840d04cf9ae9e8d2e93432653b9ec3bbf63687ef8017eba
 end internal/cwasync/cwa.go
 file internal/cwasync/librarylist.go
 sha256 3a9f63026eb26ecfad305e4a6eea4626972bff2645a0ef1d30fa5fcff24e9ae9
@@ -81,11 +81,14 @@ end internal/match/match.go
 file internal/phone/files.go
 sha256 713783f5091fe2b1ff08466ebb60cfa11748c9d8e4fbefc4ba20e682d4f1d0bf
 end internal/phone/files.go
+file internal/phone/library.go
+sha256 1216503d53bd14eb025533442e2f45293aedbc0b850171881bae013144884d2b
+end internal/phone/library.go
 file internal/phone/login.go
-sha256 a9fe6f515afeea5d1aa1960c1e7354b204dc80793365f9ab7cfbadd696e874f4
+sha256 67fd41a235a6912f60e3a03b6a0d4fe28fb9ab6f17f83f3aa69a6131111f2526
 end internal/phone/login.go
 file internal/phone/phone.go
-sha256 59f4cc13086409baa4c7782d5e2d7f354f8d9bb6b28abb889c992e9c4036246b
+sha256 e75b9ba77fb1ed5985abd975f9c63aeb9e3771a783a19e52cd736df4e179d24b
 end internal/phone/phone.go
 file internal/phone/places.go
 sha256 f2213f46dc2f5cbdc90559b22fbf6fec13578ffbc13a6466c02f4d59978f52bc
@@ -100,7 +103,7 @@ file internal/setup/page.go
 sha256 7c37bdb0d78eb3e4277ee7ef19c1c0e04ced3ee535b0df4200e566478966d53e
 end internal/setup/page.go
 file internal/store/phone.go
-sha256 c8c78aad910bf627f8cd1296607e1b888ad5e001d0bc2dca25a628497cfaad91
+sha256 38a4a27738e4411fe1f8b7f5fcfcd45f3a84dc37ed3883e08b3651c6347ecc64
 end internal/store/phone.go
 file internal/store/store.go
 sha256 c0c6f1f6301abb077882eb9043f7e6c62218564345662cd31e91d73e2589759d

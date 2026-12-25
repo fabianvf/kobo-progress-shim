@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -87,17 +88,28 @@ func (s *Server) account(user string) (accounts.Account, bool) {
 	return a, ok && a.KoboToken != "" && a.Key() == user && len(user) >= 4
 }
 
-// authenticate accepts HTTP basic auth, for the feed, or KOReader's own headers,
-// which carry the password's MD5.
+// authenticate accepts HTTP basic auth, for the feed, the token bearer gives, or
+// KOReader's own headers, which carry the password's MD5.
 func (s *Server) authenticate(r *http.Request) (accounts.Account, bool) {
 	username, password, basic := r.BasicAuth()
-	if !basic {
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		plain, err := base64.StdEncoding.DecodeString(token)
+		if err != nil {
+			return accounts.Account{}, false
+		}
+		username, password, basic = strings.Cut(string(plain), ":")
+	} else if !basic {
 		username, password = r.Header.Get("X-Auth-User"), r.Header.Get("X-Auth-Key")
 	}
+	return s.check(r.Context(), username, password, !basic)
+}
+
+// check finds whose login it is. hashed means the password is its MD5.
+func (s *Server) check(ctx context.Context, username, password string, hashed bool) (accounts.Account, bool) {
 	if username == "" || password == "" {
 		return accounts.Account{}, false
 	}
-	all, err := s.store.PhoneLogins(r.Context())
+	all, err := s.store.PhoneLogins(ctx)
 	if err != nil {
 		return accounts.Account{}, false
 	}
@@ -107,7 +119,7 @@ func (s *Server) authenticate(r *http.Request) (accounts.Account, bool) {
 			continue
 		}
 		want := l.Password
-		if !basic {
+		if hashed {
 			sum := md5.Sum([]byte(want))
 			want = hex.EncodeToString(sum[:])
 		}
@@ -115,7 +127,7 @@ func (s *Server) authenticate(r *http.Request) (accounts.Account, bool) {
 			return accounts.Account{}, false
 		}
 		if now := s.now(); now.Sub(saved.Seen) > time.Minute {
-			s.store.SawPhone(r.Context(), saved.User, now)
+			s.store.SawPhone(ctx, saved.User, now)
 		}
 		return s.account(saved.User)
 	}

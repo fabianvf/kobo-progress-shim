@@ -36,6 +36,7 @@
     "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -50,6 +51,7 @@
     "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -71,6 +73,7 @@
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -83,6 +86,7 @@
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -95,6 +99,7 @@
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -107,6 +112,7 @@
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -119,6 +125,7 @@
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
     "internal/dryrun/worker_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -131,6 +138,7 @@
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
     "internal/cwasync/sync_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -143,6 +151,7 @@
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
     "internal/cwasync/sync_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -155,6 +164,7 @@
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
     "internal/cwasync/sync_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -167,6 +177,7 @@
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
     "internal/cwasync/sync_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -179,6 +190,7 @@
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
     "internal/cwasync/sync_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -191,6 +203,7 @@
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
     "internal/cwasync/sync_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
   },
@@ -316,6 +329,17 @@
     "arch-phone"
    ],
    "tests": [
+    "internal/phone/library_test.go",
+    "internal/phone/phone_test.go",
+    "internal/setup/setup_test.go"
+   ]
+  },
+  "internal/phone/library.go": {
+   "articles": [
+    "arch-phone"
+   ],
+   "tests": [
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -325,6 +349,7 @@
     "arch-phone"
    ],
    "tests": [
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -334,6 +359,7 @@
     "arch-phone"
    ],
    "tests": [
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -343,6 +369,7 @@
     "arch-phone"
    ],
    "tests": [
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -352,6 +379,7 @@
     "arch-phone"
    ],
    "tests": [
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/place/place_test.go"
    ]
@@ -383,6 +411,7 @@
     "internal/cwasync/nextup_test.go",
     "internal/cwasync/sync_test.go",
     "internal/dryrun/worker_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/store/store_test.go",
     "internal/wanted/clients_test.go",
@@ -400,6 +429,7 @@
     "internal/cwasync/nextup_test.go",
     "internal/cwasync/sync_test.go",
     "internal/dryrun/worker_test.go",
+    "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/store/store_test.go",
     "internal/wanted/clients_test.go",

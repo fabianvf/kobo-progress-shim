@@ -78,16 +78,22 @@ func (s *Server) Handler() http.Handler {
 	feed("/shelf/{key}", s.shelf)
 	feed("/file/{uuid}", s.file)
 	feed("/cover/{uuid}", s.cover)
-	mux.HandleFunc("GET "+s.prefix+"/sync/users/auth", s.signedIn(func(w http.ResponseWriter, _ *http.Request, _ accounts.Account) {
+	s.koreader(mux, s.prefix+"/sync")
+	s.bookOrbit(mux)
+	return mux
+}
+
+// koreader is KOReader's sync protocol.
+func (s *Server) koreader(mux *http.ServeMux, at string) {
+	mux.HandleFunc("GET "+at+"/users/auth", s.signedIn(func(w http.ResponseWriter, _ *http.Request, _ accounts.Account) {
 		answer(w, http.StatusOK, map[string]any{"authorized": "OK"})
 	}))
 	// An app tries this after a login fails. 402 makes Readest say so plainly.
-	mux.HandleFunc("POST "+s.prefix+"/sync/users/create", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST "+at+"/users/create", func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusPaymentRequired, map[string]any{"message": "Use the login from the library's setup page."})
 	})
-	mux.HandleFunc("GET "+s.prefix+"/sync/syncs/progress/{document}", s.signedIn(s.getPlace))
-	mux.HandleFunc("PUT "+s.prefix+"/sync/syncs/progress", s.signedIn(s.putPlace))
-	return mux
+	mux.HandleFunc("GET "+at+"/syncs/progress/{document}", s.signedIn(s.getPlace))
+	mux.HandleFunc("PUT "+at+"/syncs/progress", s.signedIn(s.putPlace))
 }
 
 func (s *Server) signedIn(h handler) http.HandlerFunc {
@@ -275,9 +281,22 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, a accounts.Account
 	s.send(w, acquisition, path, title, links, entries[first:last])
 }
 
-// theirs finds a book on one of the reader's own shelves.
+// theirs finds a book on one of the reader's own shelves, by its uuid or CWA's
+// number.
 func (s *Server) theirs(w http.ResponseWriter, r *http.Request, a accounts.Account) (cwasync.Book, bool) {
 	uuid := r.PathValue("uuid")
+	if id, _ := strconv.Atoi(r.PathValue("id")); uuid == "" && id != 0 {
+		library, err := s.books(r.Context())
+		if err != nil {
+			s.failed(w, a, err)
+			return cwasync.Book{}, false
+		}
+		for _, b := range library {
+			if b.ID == id {
+				uuid = b.UUID
+			}
+		}
+	}
 	shelves, err := s.store.Collections(r.Context(), a.Key())
 	if err != nil {
 		s.failed(w, a, err)
