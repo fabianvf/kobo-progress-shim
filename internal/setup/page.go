@@ -274,7 +274,7 @@ func (p *Page) Register(mux *http.ServeMux, prefix string) {
 func (p *Page) show(w http.ResponseWriter, r *http.Request) {
 	email, err := p.identity.Email(r)
 	if err != nil {
-		http.Error(w, "sign in through the library's address", http.StatusUnauthorized)
+		p.notSignedIn(w, err)
 		return
 	}
 	p.render(w, r, email, "")
@@ -319,7 +319,7 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, email, problem str
 func (p *Page) save(w http.ResponseWriter, r *http.Request) {
 	email, err := p.identity.Email(r)
 	if err != nil {
-		http.Error(w, "sign in through the library's address", http.StatusUnauthorized)
+		p.notSignedIn(w, err)
 		return
 	}
 	key := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(r.FormValue("hardcover_key")), "Bearer "))
@@ -369,7 +369,7 @@ func (p *Page) save(w http.ResponseWriter, r *http.Request) {
 func (p *Page) setNextUp(w http.ResponseWriter, r *http.Request) {
 	email, err := p.identity.Email(r)
 	if err != nil {
-		http.Error(w, "sign in through the library's address", http.StatusUnauthorized)
+		p.notSignedIn(w, err)
 		return
 	}
 	a, _, ok := p.registry.ByEmail(email)
@@ -387,12 +387,17 @@ func (p *Page) setNextUp(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "./", http.StatusSeeOther)
 }
 
+func (p *Page) notSignedIn(w http.ResponseWriter, err error) {
+	log.Printf("setup: refused a request: %v", err)
+	http.Error(w, "Your sign-in couldn't be checked. Reload this page to try again.", http.StatusUnauthorized)
+}
+
 // setPhone makes, replaces or removes the reader's phone login. Like next up, it
 // works for a configured account too.
 func (p *Page) setPhone(w http.ResponseWriter, r *http.Request) {
 	email, err := p.identity.Email(r)
 	if err != nil {
-		http.Error(w, "sign in through the library's address", http.StatusUnauthorized)
+		p.notSignedIn(w, err)
 		return
 	}
 	a, _, ok := p.registry.ByEmail(email)
