@@ -150,19 +150,13 @@ type author struct {
 	Name string `xml:"name"`
 }
 
-type category struct {
-	Term  string `xml:"term,attr"`
-	Label string `xml:"label,attr"`
-}
-
 type entry struct {
-	Title   string     `xml:"title"`
-	ID      string     `xml:"id"`
-	Updated string     `xml:"updated"`
-	Authors []author   `xml:"author"`
-	Summary string     `xml:"summary,omitempty"`
-	Shelf   []category `xml:"category"`
-	Links   []link     `xml:"link"`
+	Title   string   `xml:"title"`
+	ID      string   `xml:"id"`
+	Updated string   `xml:"updated"`
+	Authors []author `xml:"author"`
+	Summary string   `xml:"summary,omitempty"`
+	Links   []link   `xml:"link"`
 }
 
 type feed struct {
@@ -235,11 +229,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, a accounts.Account
 		return
 	}
 	wanted := map[string]bool{}
-	on := map[string][]store.Collection{}
 	for _, c := range shelves {
-		for _, uuid := range c.Items {
-			on[uuid] = append(on[uuid], c)
-		}
 		if !in(c) {
 			continue
 		}
@@ -259,47 +249,30 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, a accounts.Account
 		s.failed(w, a, err)
 		return
 	}
-	library = slices.DeleteFunc(slices.Clone(library), func(b cwasync.Book) bool { return !wanted[b.UUID] || b.ID == 0 || !b.Epub })
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	first := min(max(page, 0), len(library)/pageSize) * pageSize
-	last := min(first+pageSize, len(library))
-	var links []link
-	if last < len(library) {
-		links = []link{{"next", s.prefix + "/books" + path + "?page=" + strconv.Itoa(last/pageSize), acquisition}}
-	}
-	library = library[first:last] // newest first, as CWA lists them
-
-	// An app keeps the shelf as the book's subject and can group by it. It only
-	// looks at a book again once the entry's date moves, so a new shelf moves it.
-	main := map[string]string{}
-	for _, b := range library {
-		main[b.UUID] = cwasync.MainShelf(on[b.UUID])
-	}
-	since, err := s.store.PhoneShelves(r.Context(), a.Key(), main, s.now())
-	if err != nil {
-		s.failed(w, a, err)
-		return
-	}
 	var entries []entry
-	for _, b := range library {
+	for _, b := range library { // newest first, as CWA lists them
+		if !wanted[b.UUID] || b.ID == 0 || !b.Epub {
+			continue
+		}
 		e := entry{Title: b.Title, ID: "urn:uuid:" + b.UUID, Updated: b.Updated, Summary: b.Summary,
 			Links: []link{{"http://opds-spec.org/acquisition", s.prefix + "/books/file/" + b.UUID, "application/epub+zip"}}}
 		if b.Cover {
 			cover := s.prefix + "/books/cover/" + b.UUID
 			e.Links = append(e.Links, link{"http://opds-spec.org/image", cover, "image/jpeg"}, link{"http://opds-spec.org/image/thumbnail", cover, "image/jpeg"})
 		}
-		if shelf := main[b.UUID]; shelf != "" {
-			e.Shelf = []category{{shelf, shelf}}
-		}
-		if at, err := time.Parse(time.RFC3339, b.Updated); err != nil || at.Before(since[b.UUID]) {
-			e.Updated = since[b.UUID].UTC().Format(time.RFC3339)
-		}
 		for _, name := range b.Authors {
 			e.Authors = append(e.Authors, author{name})
 		}
 		entries = append(entries, e)
 	}
-	s.send(w, acquisition, path, title, links, entries)
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	first := min(max(page, 0), len(entries)/pageSize) * pageSize
+	last := min(first+pageSize, len(entries))
+	var links []link
+	if last < len(entries) {
+		links = []link{{"next", s.prefix + "/books" + path + "?page=" + strconv.Itoa(last/pageSize), acquisition}}
+	}
+	s.send(w, acquisition, path, title, links, entries[first:last])
 }
 
 // theirs finds a book on one of the reader's own shelves.

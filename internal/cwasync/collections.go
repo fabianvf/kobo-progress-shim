@@ -62,32 +62,6 @@ func OnPhone(key string) (show, download bool) {
 	return true, false
 }
 
-// MainShelf is the one collection a phone files a book under, given all those it's
-// on: where the reader is with it, or else a list. The collection of everything
-// says nothing, so it's never picked.
-func MainShelf(on []store.Collection) string {
-	name, best := "", 5
-	for _, c := range on {
-		rank := 5
-		switch {
-		case c.Key == "status:"+strconv.Itoa(statusReadingID):
-			rank = 0
-		case c.Key == keyNextUp: // before Want to Read, which its books are also on
-			rank = 1
-		case c.Key == "status:"+strconv.Itoa(hardcover.StatusWantToRead):
-			rank = 2
-		case strings.HasPrefix(c.Key, "status:"):
-			rank = 3
-		case strings.HasPrefix(c.Key, "list:"):
-			rank = 4
-		}
-		if rank < best {
-			name, best = c.Name, rank
-		}
-	}
-	return name
-}
-
 var statusCollections = []struct {
 	status int
 	name   string

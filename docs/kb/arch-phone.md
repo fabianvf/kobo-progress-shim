@@ -61,14 +61,16 @@ Readest downloads new books by itself only from the feed linked as
 Next Up. Without that link it would crawl every shelf and download every book ever
 read. It follows `next` links too, so a page limit doesn't limit downloads.
 
-Readest has its own bookshelf and knows nothing of Hardcover's, so each entry's one
-Atom category is its shelf (cwasync.MainShelf: Currently Reading, Next Up, Want to
-Read, Read, then a list). Readest saves that as the book's subject, replacing the
-file's, and "Group by... > Subjects" makes folders of it. It only reads an entry
-again when `updated` moves and the reader has "Download updated items again" on, so
-phone_shelves saves when a book changed shelf and `updated` is the later of that and
-CWA's date. Don't pass that date to files.open: the file hasn't changed. A finished
-book leaves Reading Now, so Readest never hears and keeps its last folder.
+Don't put the shelf in the feed's Atom category. v0.8.1 did: Readest saves it as the
+book's subject, over the genres in the file. As of v0.12.26 nothing in a feed or a
+file sets Readest's Groups or read status. Only the reader does, or its file sync
+(WebDAV and the like), which needs a paid plan.
+
+Readest's main branch, though not v0.12.26, lists a BookOrbit server's whole library
+without downloading it, with tags, genres, progress and read status, free. Its tags
+can be grouped by. Books that came from an OPDS catalog keep their own tags there,
+because Readest counts them as edited by hand, so such books have to be deleted from
+the phone first.
 
 Readest tries KOReader's headers first, X-Auth-Key being the password's MD5, then
 basic auth. After a 401 it tries to register, and shows a 402 there as "Invalid
