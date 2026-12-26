@@ -14,6 +14,7 @@ see_also:
   - arch-kobo-traffic
   - arch-cwa-sync
   - arch-phone
+  - arch-highlights
 ---
 # Matching Kobo books to Hardcover
 
@@ -53,7 +54,8 @@ library list's id with the books the sync put on it. Those are arch-cwa-sync's,
 as are hardcover.Series and WantToRead, which only next up uses, and the list
 writes in hardcover/lists.go and the lists' privacy and entry ids Library reads,
 which only the library list uses. Phone logins, sealed, and phone files and places
-(store/phone.go) are arch-phone's.
+(store/phone.go) are arch-phone's. Highlights and hashed Kobo logins
+(store/highlights.go) are arch-highlights'.
 
 A phone's report comes through the same worker with Library set, which skips the
 store lookup: only CWA's books are on a phone, and it has no Kobo auth to send.

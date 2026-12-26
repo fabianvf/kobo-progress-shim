@@ -122,6 +122,24 @@ CREATE TABLE IF NOT EXISTS phone_places (
 	entitlement_id TEXT NOT NULL,
 	data TEXT NOT NULL,
 	PRIMARY KEY (user, entitlement_id)
+);
+CREATE TABLE IF NOT EXISTS highlights_on (
+	user TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS highlights (
+	user TEXT NOT NULL,
+	entitlement_id TEXT NOT NULL,
+	id TEXT NOT NULL,
+	title TEXT NOT NULL,
+	authors TEXT NOT NULL,
+	data TEXT NOT NULL,
+	PRIMARY KEY (user, entitlement_id, id)
+);
+CREATE INDEX IF NOT EXISTS highlights_book ON highlights (entitlement_id);
+CREATE TABLE IF NOT EXISTS kobo_logins (
+	hash TEXT PRIMARY KEY,
+	user TEXT NOT NULL,
+	seen TEXT NOT NULL
 );`
 
 // Before accounts, books were keyed by entitlement id alone. Their rows move

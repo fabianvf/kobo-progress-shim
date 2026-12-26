@@ -66,6 +66,7 @@ type Page struct {
 	publicURL string // what the Kobo's api_endpoint starts with
 	phone     Phone  // nil leaves the phone section off
 	phoneURL  string
+	saved     Highlights // nil leaves the highlights section off
 }
 
 // WithPhone adds the section about reading on a phone, whose addresses start
@@ -200,6 +201,22 @@ Turning this off removes the Next Up collection, and leaves your Want to Read as
 <noscript><p><button class="button">Save</button></p></noscript>
 </form></section>
 
+{{if .Highlights}}<section class="card" id="highlights"><h2>Your highlights and notes</h2>
+{{if .HighlightsOn}}<p class="ok">Your Kobo's highlights are being saved.</p>
+<p><a class="button" href="highlights">See my highlights</a></p>
+<ul>
+<li>Sync your Kobo after you highlight something, and it shows up there. Only you can see them.</li>
+<li>Only books from this library are saved. Books bought from Kobo keep their highlights with Kobo.</li>
+<li>Handwriting and notebooks aren't shown. To keep notebooks, use your Kobo's own export if it has one.</li>
+</ul>
+<form method="post" action="highlights"><p><button class="button" name="do" value="off">Stop saving</button></p></form>
+<p class="muted">Stopping keeps what's already saved, but your Kobo may then lose its highlights in library books when it syncs.</p>
+{{else}}<p>Save the highlights and notes you make in library books, and read them here or download them.</p>
+<p><b>Already have highlights on your Kobo?</b> Back them up first, because this can't promise to keep ones made before you turn it on.
+Plug the Kobo into a computer and copy its hidden <code>.kobo</code> folder somewhere safe. Step 2 above shows how to see it.</p>
+<form method="post" action="highlights"><p><button class="button" name="do" value="on">Save my highlights</button></p></form>{{end}}
+</section>{{end}}
+
 <section class="card"><h2>What happens next</h2>
 <ul>
 <li>Your Kobo gets a collection called <b>Hardcover</b> with every book on your Hardcover shelves and lists, plus one for each shelf and list,
@@ -253,6 +270,8 @@ type pageData struct {
 
 	Phone                                                      bool
 	PhoneUser, PhonePassword, PhoneBooks, PhoneSync, PhoneSeen string
+
+	Highlights, HighlightsOn bool
 }
 
 // Register serves the page at prefix, such as "/setup/". The tunnel sends that
@@ -268,6 +287,11 @@ func (p *Page) Register(mux *http.ServeMux, prefix string) {
 	mux.Handle("POST "+prefix+"next-up", same.Handler(http.HandlerFunc(p.setNextUp)))
 	if p.phone != nil {
 		mux.Handle("POST "+prefix+"phone", same.Handler(http.HandlerFunc(p.setPhone)))
+	}
+	if p.saved != nil {
+		mux.Handle("POST "+prefix+"highlights", same.Handler(http.HandlerFunc(p.setHighlights)))
+		mux.HandleFunc("GET "+prefix+"highlights", p.showHighlights)
+		mux.HandleFunc("GET "+prefix+"highlights.md", p.showHighlights)
 	}
 	if prefix != "/" {
 		mux.Handle("GET "+strings.TrimSuffix(prefix, "/"), http.RedirectHandler(prefix, http.StatusMovedPermanently))
@@ -305,6 +329,12 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, email, problem str
 				if !l.Seen.IsZero() {
 					data.PhoneSeen = l.Seen.UTC().Format("2006-01-02 15:04 UTC")
 				}
+			}
+		}
+		if p.saved != nil {
+			data.Highlights = true
+			if on, err := p.saved.HighlightsOn(r.Context(), a.Key()); err == nil {
+				data.HighlightsOn = on
 			}
 		}
 		// Only a refusal counts. Hardcover being down isn't the reader's to fix.
