@@ -139,6 +139,11 @@ Phone reading, off unless `PHONE_ADDR` is set:
 - Progress goes to Hardcover like a Kobo's. The place in the book goes to the Kobo
   through CWA, forward only, and from the Kobo to the phone.
 
+Highlights, off unless `HIGHLIGHTS=on`: the Kobo's highlights and notes in library
+books are saved for readers who turn it on, given back when the Kobo asks, and shown
+on the setup page with a Markdown download. It also needs CWA's annotation sync
+setting and an Access bypass. See docs/kb/arch-highlights.md.
+
 Activity page, on the admin port: recent events, last write result per book, and
 the review queue with a field for a Hardcover book id or URL. Nothing else on that
 port is reachable from the Kobo's route.
@@ -165,6 +170,7 @@ Hardcover token is logged or stored.
 - A rating on a Libby or store book. Only a CWA book's rating has been seen, and its
   id matched its EntitlementId.
 - Readest against the phone server, and the Kobo moving to a place from the phone.
+- Highlights with a real Kobo, and what a stylus sends.
 - Hardcover's rate limits. The docs page returned 403 and the limit is from a search
   excerpt. A burst of about 15 requests got a 429.
 - Whether `/v1/initialization` listing `library_sync` at storeapi.kobo.com matters.
@@ -172,4 +178,4 @@ Hardcover token is logged or stored.
 
 ## Out of scope
 
-Highlights, audiobooks, USB sideloads and re-read counts.
+Handwriting and notebooks, audiobooks, USB sideloads and re-read counts.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/fabianvf/kobo-progress-shim/internal/cwasync"
 	"github.com/fabianvf/kobo-progress-shim/internal/dryrun"
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
+	"github.com/fabianvf/kobo-progress-shim/internal/highlights"
 	"github.com/fabianvf/kobo-progress-shim/internal/phone"
 	"github.com/fabianvf/kobo-progress-shim/internal/setup"
 	"github.com/fabianvf/kobo-progress-shim/internal/store"
@@ -131,10 +133,26 @@ func startSync(upstream *url.URL, books *store.Store, registry *accounts.Registr
 			go func() { log.Print(server.ListenAndServe()) }()
 			log.Print("phone reading on")
 		}
+		if os.Getenv("HIGHLIGHTS") == "on" {
+			page.WithHighlights(books)
+		}
 		page.Register(mux, env("SETUP_PATH", "/setup/"))
 		go func() { log.Print(http.ListenAndServe(env("SETUP_ADDR", ":8082"), mux)) }()
 		log.Print("setup page on")
 	}
+}
+
+// startHighlights needs CWA only to tell the library's books from Kobo's.
+func startHighlights(upstream *url.URL, books *store.Store, registry *accounts.Registry) (*highlights.Server, error) {
+	robot, password := os.Getenv("CWA_USER"), os.Getenv("CWA_PASSWORD")
+	if robot == "" || password == "" {
+		return nil, errors.New("no CWA_USER and CWA_PASSWORD")
+	}
+	base, err := url.Parse(strings.TrimSuffix(env("CWA_URL", upstream.String()), "/") + "/")
+	if err != nil {
+		return nil, errors.New("bad CWA_URL")
+	}
+	return highlights.New(context.Background(), cwasync.NewCWA(base, robot, password), registry, books, highlights.KoboURL)
 }
 
 // shelves logs in as a user to make a shelf that syncs, which only they can do.

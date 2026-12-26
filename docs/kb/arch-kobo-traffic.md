@@ -2,6 +2,7 @@
 id: arch-kobo-traffic
 see_also:
   - arch-capture
+  - arch-highlights
 ---
 # Kobo traffic through CWA
 
@@ -38,7 +39,8 @@ would hit the Cloudflare Access login, so check this before the tunnel phase.
 
 Disable CWA's Hardcover sync and have the shim own all writes, 2026-11-01, so
 there is one matching path. The rejected alternative was leaving CWA to handle its
-own books. Highlight sync is lost, and Fabian doesn't use it.
+own books. That lost highlight sync, which arch-highlights does instead since
+2026-12-26.
 
 USB-sideloaded books are out of scope, 2026-11-01. They probably create no server
 traffic, and supporting them would need something running on the device. Unverified.

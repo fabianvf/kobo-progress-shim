@@ -14,6 +14,7 @@ import (
 	"github.com/fabianvf/kobo-progress-shim/internal/activity"
 	"github.com/fabianvf/kobo-progress-shim/internal/capture"
 	"github.com/fabianvf/kobo-progress-shim/internal/dryrun"
+	"github.com/fabianvf/kobo-progress-shim/internal/highlights"
 	"github.com/fabianvf/kobo-progress-shim/internal/kobostore"
 	"github.com/fabianvf/kobo-progress-shim/internal/store"
 )
@@ -33,6 +34,12 @@ func main() {
 	})
 
 	// A store that won't open costs the matching, never the Kobo's path.
+	proxy := capture.NewProxy(upstream, recorder)
+	withHighlights := os.Getenv("HIGHLIGHTS") == "on"
+	handler := proxy
+	if withHighlights {
+		handler = highlights.Unavailable(proxy) // until it starts below
+	}
 	books, err := store.Open(env("STORE_FILE", "/data/shim.db"))
 	if err != nil {
 		log.Printf("matching disabled: %v", err)
@@ -63,6 +70,14 @@ func main() {
 			recorder.Gate = capture.NewGate(4 * time.Second)
 		}
 		activity.Register(admin, books, dryRun)
+		if withHighlights {
+			if saver, err := startHighlights(upstream, books, registry); err != nil {
+				log.Printf("highlights off, refusing the Kobo's requests for them: %v", err)
+			} else {
+				handler = saver.Wrap(proxy)
+				log.Print("highlights on")
+			}
+		}
 	}
 
 	go func() {
@@ -71,7 +86,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              env("LISTEN_ADDR", ":8080"),
-		Handler:           capture.NewProxy(upstream, recorder),
+		Handler:           handler,
 		ReadHeaderTimeout: 30 * time.Second,
 		MaxHeaderBytes:    8 << 20, // sync tokens make Kobo headers unusually large
 	}
