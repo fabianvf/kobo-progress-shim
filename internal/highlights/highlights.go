@@ -135,8 +135,10 @@ func (s *Server) Wrap(next http.Handler) http.Handler {
 			answer.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(strings.ToLower(r.URL.Path), "/api/") {
+		path := strings.ToLower(r.URL.Path)
+		if strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/api/v1/") {
 			// Maybe another path a Kobo expects its reading services host to have.
+			// Not /api/v1, which every page of CWA 5.0 calls.
 			log.Printf("learn: %s %s went to CWA", r.Method, r.URL.EscapedPath())
 		}
 		s.watch(w, r, next)
