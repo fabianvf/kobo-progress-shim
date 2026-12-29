@@ -43,6 +43,7 @@
     "internal/capture/proxy_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -62,6 +63,7 @@
     "internal/capture/proxy_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -159,6 +161,7 @@
     "internal/cwasync/sync_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
@@ -175,6 +178,7 @@
     "internal/cwasync/sync_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
@@ -191,6 +195,7 @@
     "internal/cwasync/sync_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
@@ -207,6 +212,7 @@
     "internal/cwasync/sync_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
@@ -223,6 +229,7 @@
     "internal/cwasync/sync_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
@@ -239,6 +246,7 @@
     "internal/cwasync/sync_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go"
    ]
@@ -353,7 +361,8 @@
    "tests": [
     "cmd/kobo-capture/live_test.go",
     "internal/highlights/highlights_test.go",
-    "internal/highlights/learn_test.go"
+    "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go"
    ]
   },
   "internal/highlights/learn.go": {
@@ -363,7 +372,8 @@
    "tests": [
     "cmd/kobo-capture/live_test.go",
     "internal/highlights/highlights_test.go",
-    "internal/highlights/learn_test.go"
+    "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go"
    ]
   },
   "internal/highlights/logins.go": {
@@ -373,7 +383,8 @@
    "tests": [
     "cmd/kobo-capture/live_test.go",
     "internal/highlights/highlights_test.go",
-    "internal/highlights/learn_test.go"
+    "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go"
    ]
   },
   "internal/kobostore/client.go": {
@@ -516,6 +527,7 @@
     "internal/dryrun/worker_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -539,6 +551,7 @@
     "internal/dryrun/worker_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -562,6 +575,7 @@
     "internal/dryrun/worker_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go",
+    "internal/highlights/passed_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",

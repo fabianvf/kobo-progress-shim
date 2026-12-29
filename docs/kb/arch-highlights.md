@@ -67,7 +67,11 @@ highlight has the exact original, attachments included. On the device a drawing 
 .kobo/markups/<bookmark id>.svg over a .jpg of the page, which an upload could read.
 Notebooks go straight to storeapi.kobo.com and never pass here.
 
-The saved highlights are in the shim's own database, which nothing backs up.
+Other /api/ paths go to CWA and are logged too, in case a Kobo expects more of its
+reading services host. /api/v1 isn't, because CWA 5.0's own pages call it.
+
+The saved highlights are in the shim's own database. The cluster's nightly job has
+backed it up since 2026-12-18 (home-cluster-manifests, arch-books.md).
 
 ## DECISION
 

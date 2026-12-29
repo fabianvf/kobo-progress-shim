@@ -73,7 +73,7 @@ file internal/hardcover/writes.go
 sha256 9d0f92d086f817dd7684aeecc6912d08f693525e07e4c119200ba57cbfb7722b
 end internal/hardcover/writes.go
 file internal/highlights/highlights.go
-sha256 9b10d1dfd0f63da56e77ecd8c0572681f3dba9c313dd63f13f2d8ab328a41e90
+sha256 5b32e507911ac044cd27293d4c7434d1556e44583ced5be782c082cb3134419d
 end internal/highlights/highlights.go
 file internal/highlights/learn.go
 sha256 e471ff79ce1aeb703241bf0e5726c5166da8d9605e037306ee3ad1682fdc5afb
