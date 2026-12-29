@@ -110,150 +110,119 @@ func TestErrorsNeverCarryTheToken(t *testing.T) {
 	}
 }
 
-func TestSessionKeepsSecureCookiesOverHTTP(t *testing.T) {
+// fakeAPI is CWA 5.0's JSON API as far as a session uses it: a CSRF token for
+// each change, a Secure session cookie, and errors in its one shape.
+func fakeAPI(t *testing.T, handle func(w http.ResponseWriter, r *http.Request, body map[string]any)) *url.URL {
+	t.Helper()
+	refuse := func(w http.ResponseWriter, status int, code string) {
+		w.WriteHeader(status)
+		fmt.Fprintf(w, `{"error":{"code":%q,"message":"refused"}}`, code)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/login" && r.Method == http.MethodGet:
-			io.WriteString(w, `<form><input type="hidden" name="csrf_token" value="tok"></form>`)
-		case r.URL.Path == "/login":
-			if r.FormValue("csrf_token") != "tok" || r.FormValue("password") != "pw" {
-				io.WriteString(w, `<div class="alert alert-danger">Wrong Username or Password</div>`)
+		if r.URL.Path == "/api/v1/auth/csrf" {
+			io.WriteString(w, `{"csrf_token":"tok"}`)
+			return
+		}
+		if r.Method != http.MethodGet && r.Header.Get("X-CSRFToken") != "tok" {
+			refuse(w, http.StatusBadRequest, "bad_request")
+			return
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path == "/api/v1/auth/login" {
+			if body["password"] != "pw" {
+				refuse(w, http.StatusUnauthorized, "invalid_credentials")
 				return
 			}
 			http.SetCookie(w, &http.Cookie{Name: "session", Value: "s1", Secure: true, HttpOnly: true})
-			http.Redirect(w, r, "/", http.StatusFound)
-		case r.URL.Path == "/shelf/create" && r.Method == http.MethodGet:
-			if c, err := r.Cookie("session"); err != nil || c.Value != "s1" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			io.WriteString(w, `<input type="hidden" name="csrf_token" value="tok2">`)
-		case r.URL.Path == "/shelf/create":
-			if c, err := r.Cookie("session"); err != nil || c.Value != "s1" || r.FormValue("kobo_sync") != "on" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			http.Redirect(w, r, "/shelf/9", http.StatusFound)
+			io.WriteString(w, `{"id":1}`)
+			return
 		}
+		if c, err := r.Cookie("session"); err != nil || c.Value != "s1" {
+			refuse(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		handle(w, r, body)
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
 	base, _ := url.Parse(server.URL + "/")
-	if _, err := Login(context.Background(), base, "u", "wrong"); err == nil {
-		t.Fatal("a bad login worked")
-	}
+	return base
+}
+
+func login(t *testing.T, base *url.URL) *Session {
+	t.Helper()
 	s, err := Login(context.Background(), base, "u", "pw")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateSyncedShelf(context.Background(), "Want to Read"); err != nil {
+	return s
+}
+
+func TestSessionKeepsSecureCookiesOverHTTP(t *testing.T) {
+	var made map[string]any
+	base := fakeAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		made = body
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"id":9}`)
+	})
+	_, err := Login(context.Background(), base, "u", "wrong-secret")
+	if err == nil || strings.Contains(err.Error(), "wrong-secret") {
+		t.Fatalf("a bad login: %v", err)
+	}
+	if err := login(t, base).CreateSyncedShelf(context.Background(), "Want to Read"); err != nil {
 		t.Fatal(err)
+	}
+	if made["name"] != "Want to Read" || made["kobo_sync"] != true {
+		t.Fatalf("made %v", made)
 	}
 }
 
-func TestMarkShelfSyncedFindsTheShelfByName(t *testing.T) {
-	var edited url.Values
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/":
-			io.WriteString(w, `<li><a href="/shelf/7" title="Want to Read (12)">Want to Read</a></li><li><a href="/shelf/9" title="Fabian&#39;s List (2)">x</a></li>`)
-		case r.URL.Path == "/shelf/edit/9" && r.Method == http.MethodGet:
-			io.WriteString(w, `<input type="hidden" name="csrf_token" value="tok">`)
-		case r.URL.Path == "/shelf/edit/9":
-			r.ParseForm()
-			edited = r.PostForm
-			http.Redirect(w, r, "/shelf/9", http.StatusFound)
+func TestAnExistingShelfIsMarkedToSync(t *testing.T) {
+	var patched string
+	base := fakeAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/v1/shelves":
+			w.WriteHeader(http.StatusConflict)
+			io.WriteString(w, `{"error":{"code":"duplicate_name","message":"exists"}}`)
+		case "GET /api/v1/shelves":
+			io.WriteString(w, `{"items":[
+				{"id":6,"name":"Fabian's List","is_owner":false,"is_public":true},
+				{"id":7,"name":"Fabian's List","is_owner":true,"is_public":true},
+				{"id":9,"name":"Fabian's List","is_owner":true,"is_public":false}]}`)
 		default:
-			w.WriteHeader(http.StatusNotFound)
+			if len(body) != 1 || body["kobo_sync"] != true {
+				t.Errorf("body %v", body)
+			}
+			patched = r.Method + " " + r.URL.Path
+			io.WriteString(w, `{}`)
 		}
-	}))
-	defer server.Close()
-	base, _ := url.Parse(server.URL + "/")
-	s := &Session{base: base, http: &http.Client{Jar: &oneHostJar{cookies: map[string]*http.Cookie{}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if err := s.MarkShelfSynced(context.Background(), "Fabian's List"); err != nil {
+	})
+	s := login(t, base)
+	if err := s.CreateSyncedShelf(context.Background(), "Fabian's List"); err != nil {
 		t.Fatal(err)
 	}
-	if edited.Get("kobo_sync") != "on" || edited.Get("title") != "Fabian's List" || edited.Get("csrf_token") != "tok" {
-		t.Fatalf("edited = %v", edited)
+	if patched != "PATCH /api/v1/shelves/9" {
+		t.Fatalf("patched %q", patched)
 	}
 	if err := s.MarkShelfSynced(context.Background(), "Missing"); err == nil {
 		t.Error("a missing shelf wasn't an error")
 	}
 }
 
-func TestSessionHidesALoopbackHost(t *testing.T) {
-	var hosts []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hosts = append(hosts, r.Host)
-		switch {
-		case r.URL.Path == "/login" && r.Method == http.MethodGet:
-			io.WriteString(w, `<input type="hidden" name="csrf_token" value="tok">`)
-		case r.URL.Path == "/login":
-			http.Redirect(w, r, "/", http.StatusFound)
-		case strings.HasPrefix(r.URL.Path, "/kobo_auth/generate_auth_token/"):
-			if strings.HasPrefix(r.Host, "127.") || strings.HasPrefix(r.Host, "localhost") {
-				io.WriteString(w, `Please access Calibre-Web Automated from non localhost`)
-				return
-			}
-			io.WriteString(w, `api_endpoint=https://x/kobo/0123456789abcdef0123456789abcdef`)
-		}
-	}))
-	defer server.Close()
-	base, _ := url.Parse(server.URL + "/") // 127.0.0.1:<port>
-	s, err := Login(context.Background(), base, "robot", "pw")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := s.KoboToken(context.Background(), 6)
-	if err != nil || token != "0123456789abcdef0123456789abcdef" {
-		t.Fatalf("token %q, err %v", token, err)
-	}
-	for _, h := range hosts {
-		if !strings.HasPrefix(h, "cwa.internal:") {
-			t.Fatalf("CWA saw Host %q", h)
-		}
-	}
-}
-
-// As CWA v4.0.8's edit-user page has it, trimmed: the search form comes first.
-const editUserPage = `<form class="navbar-form" role="search" action="/search" method="GET"><input type="text" name="query"></form>
-<form role="form" method="POST" autocomplete="off" style="margin-top: 3rem;">
-<input type="hidden" name="csrf_token" value="tok">
-<input type="text" class="form-control" name="name" id="name" value="sister">
-<input type="email" class="form-control" name="email" id="email" value="sister@example.com">
-<input type="password" class="form-control" name="password" id="password" value="">
-<select name="locale" id="locale"><option value="de">German</option><option value="en" selected>English</option></select>
-<select name="magic_shelf_order_mode"><option value="manual">Manual</option><option value="auto">Auto</option></select>
-<input type="checkbox" name="kobo_only_shelves_sync" id="kobo_only_shelves_sync">
-<input type="checkbox" name="show_16" id="show_16" checked>
-<input type="checkbox" name="show_32" id="show_32">
-<input type="hidden" name="opds_root_order" value="books,hot">
-<input type="checkbox" name="admin_role" id="admin_role" checked>
-<input type="checkbox" name="download_role" id="download_role">
-<input type="checkbox" name="upload_role" id="upload_role" checked>
-<button id="user_submit" class="btn btn-default" type="button">Save</button>
-</form>
-<form id="add_restriction" action="" method="POST"><input type="text" name="add_element"></form>`
-
-func TestAdoptUserKeepsWhatItDoesntSet(t *testing.T) {
-	var saved url.Values
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/ajax/listusers":
-			io.WriteString(w, `{"rows":[{"id":4,"name":"sis","email":"sister@example.com.au"},{"id":5,"name":"sister","email":"Sister@Example.com"}]}`)
-		case r.URL.Path == "/admin/user/5" && r.Method == http.MethodGet:
-			io.WriteString(w, editUserPage)
-		case r.URL.Path == "/admin/user/5":
-			r.ParseForm()
-			saved = r.PostForm
-			io.WriteString(w, `<div class="alert alert-success">User 'sister' updated</div>`)
+func TestAdoptUserSendsOnlyWhatItSets(t *testing.T) {
+	var saved map[string]any
+	base := fakeAPI(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/admin/users":
+			io.WriteString(w, `{"items":[{"id":4,"name":"sis","email":"sister@example.com.au"},{"id":5,"name":"sister","email":"Sister@Example.com"}]}`)
+		case "PATCH /api/v1/admin/users/5":
+			saved = body
+			io.WriteString(w, `{}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	defer server.Close()
-	base, _ := url.Parse(server.URL + "/")
-	s := &Session{base: base, http: &http.Client{Jar: &oneHostJar{cookies: map[string]*http.Cookie{}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	ctx := context.Background()
+	})
+	s, ctx := login(t, base), context.Background()
 	id, name, found, err := s.UserByEmail(ctx, "sister@example.com")
 	if err != nil || !found || id != 5 || name != "sister" {
 		t.Fatalf("found %v %d %q, %v", found, id, name, err)
@@ -264,14 +233,22 @@ func TestAdoptUserKeepsWhatItDoesntSet(t *testing.T) {
 	if err := s.AdoptUser(ctx, 5, "secret-password"); err != nil {
 		t.Fatal(err)
 	}
-	want := url.Values{
-		"csrf_token": {"tok"}, "name": {"sister"}, "email": {"sister@example.com"}, "password": {"secret-password"},
-		"locale": {"en"}, "magic_shelf_order_mode": {"manual"}, "opds_root_order": {"books,hot"},
-		"show_16": {"on"}, "admin_role": {"on"}, "upload_role": {"on"},
-		"download_role": {"on"}, "viewer_role": {"on"}, "edit_shelf_role": {"on"}, "kobo_only_shelves_sync": {"on"},
-	}
+	// Anything else here would change a setting the reader chose.
+	want := map[string]any{"password": "secret-password", "kobo_only_shelves_sync": true,
+		"roles": map[string]any{"download": true, "viewer": true, "edit_shelfs": true}}
 	if fmt.Sprint(saved) != fmt.Sprint(want) {
 		t.Fatalf("saved\n%v\nwant\n%v", saved, want)
+	}
+}
+
+func TestSessionErrorsSayWhyWithoutTheSecret(t *testing.T) {
+	base := fakeAPI(t, func(w http.ResponseWriter, r *http.Request, _ map[string]any) {
+		w.WriteHeader(http.StatusConflict)
+		io.WriteString(w, `{"error":{"code":"name_taken","message":"This username is already taken"}}`)
+	})
+	_, err := login(t, base).CreateUser(context.Background(), NewUser{Name: "a", Email: "a@example.com", Password: "secret-password"})
+	if err == nil || !strings.Contains(err.Error(), "already taken") || strings.Contains(err.Error(), "secret-password") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

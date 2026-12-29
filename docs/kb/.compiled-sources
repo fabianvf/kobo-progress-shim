@@ -7,7 +7,7 @@ file cmd/kobo-capture/main.go
 sha256 925b01881321870daaa534df56ad84c911874586a531bcceab5f0564e1f8639b
 end cmd/kobo-capture/main.go
 file cmd/kobo-capture/sync.go
-sha256 e42f864f56bb94b83c90e5a6a6435c4136f86c94b362ad74b54ff20c5b8d1d0e
+sha256 3717df96666ec8d12e1e19218393e3169303b8289100110b1b7f1edbcfa0ee6d
 end cmd/kobo-capture/sync.go
 file cmd/match-eval/main.go
 sha256 a7bba0048bbf6f02db75f407269f263a8033b0e966d2671e09e4451f773d2060
@@ -52,7 +52,7 @@ file internal/cwasync/sync.go
 sha256 4d4e0c6f4ede932e79af9b2f673887b1d5b999ec2aab14ffef7c56a801baabb2
 end internal/cwasync/sync.go
 file internal/cwasync/web.go
-sha256 06c278e9863bf877caae54186758770b2afebcc5623326a508c92661c64fdce6
+sha256 88916100c9d40b6f0c0497265f71f9685bb65dd5678a43432878230215622924
 end internal/cwasync/web.go
 file internal/dryrun/worker.go
 sha256 36054737fc3b2fe7043e6bc5e2a96800be7330d05401e9cadf17ab4b7fbfa3e2

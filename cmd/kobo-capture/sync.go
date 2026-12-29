@@ -111,7 +111,7 @@ func startSync(upstream *url.URL, books *store.Store, registry *accounts.Registr
 	if public != "" {
 		setupURL = strings.TrimSuffix(public, "/") + "/" + strings.Trim(env("SETUP_PATH", "/setup/"), "/")
 	}
-	syncer := cwasync.New(cwasync.NewCWA(base, robot, password), shelves{base}, downloads, books, synced, dryRun).WithSetup(setupURL)
+	syncer := cwasync.New(cwasync.NewCWA(base, robot, password), &shelves{base: base}, downloads, books, synced, dryRun).WithSetup(setupURL)
 	go syncer.Run(context.Background(), 2*time.Minute, interval)
 
 	if !registry.SetupEnabled() || team == "" || aud == "" || public == "" {
@@ -155,23 +155,46 @@ func startHighlights(upstream *url.URL, books *store.Store, registry *accounts.R
 	return highlights.New(context.Background(), cwasync.NewCWA(base, robot, password), registry, books, highlights.KoboURL)
 }
 
-// shelves logs in as a user to make a shelf that syncs, which only they can do.
-type shelves struct{ base *url.URL }
-
-func (s shelves) CreateSyncedShelf(ctx context.Context, user, password, name string) error {
-	session, err := cwasync.Login(ctx, s.base, user, password)
-	if err != nil {
-		return err
-	}
-	return session.CreateSyncedShelf(ctx, name)
+// shelves makes shelves that sync, which only their owner can do. It keeps each
+// user's session, because CWA allows one username 3 logins a minute and a new
+// reader can have more collections than that.
+type shelves struct {
+	base     *url.URL
+	mu       sync.Mutex
+	sessions map[string]*cwasync.Session
 }
 
-func (s shelves) MarkShelfSynced(ctx context.Context, user, password, name string) error {
+func (s *shelves) CreateSyncedShelf(ctx context.Context, user, password, name string) error {
+	return s.as(ctx, user, password, func(c *cwasync.Session) error { return c.CreateSyncedShelf(ctx, name) })
+}
+
+func (s *shelves) MarkShelfSynced(ctx context.Context, user, password, name string) error {
+	return s.as(ctx, user, password, func(c *cwasync.Session) error { return c.MarkShelfSynced(ctx, name) })
+}
+
+// as runs do in the user's session. A kept one may have expired, so if it fails
+// do runs again in a new one.
+func (s *shelves) as(ctx context.Context, user, password string, do func(*cwasync.Session) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if kept := s.sessions[user]; kept != nil {
+		if do(kept) == nil {
+			return nil
+		}
+		delete(s.sessions, user)
+	}
 	session, err := cwasync.Login(ctx, s.base, user, password)
 	if err != nil {
 		return err
 	}
-	return session.MarkShelfSynced(ctx, name)
+	if err := do(session); err != nil {
+		return err
+	}
+	if s.sessions == nil {
+		s.sessions = map[string]*cwasync.Session{}
+	}
+	s.sessions[user] = session
+	return nil
 }
 
 // robotAdmin sets up readers' CWA users as the robot account.
@@ -192,17 +215,36 @@ func (r robotAdmin) Account(ctx context.Context, name, email, password string) (
 	if err != nil {
 		return "", "", err
 	}
-	if !found {
-		_, token, err := session.CreateUser(ctx, cwasync.NewUser{Name: name, Email: email, Password: password})
-		return name, token, err
+	made := !found
+	if found {
+		err = session.AdoptUser(ctx, id, password)
+	} else {
+		existing = name
+		id, err = session.CreateUser(ctx, cwasync.NewUser{Name: name, Email: email, Password: password})
 	}
-	if err := session.AdoptUser(ctx, id, password); err != nil {
+	if err != nil {
 		return "", "", err
 	}
-	// The form answers 200 whether or not it saved, so the password is tried.
-	if _, err := cwasync.Login(ctx, r.base, existing, password); err != nil {
-		return "", "", fmt.Errorf("adopting CWA user %d: the new password doesn't log in", id)
+	// Only the reader can ask for their Kobo token. Logging in as them also
+	// proves the password works, which the collections need later.
+	token, err := readerToken(ctx, r.base, existing, password)
+	if err != nil && made {
+		// A user with no usable token is no account at all, and would make the
+		// next try fail on a taken name, so it goes.
+		if delErr := session.DeleteUser(ctx, id); delErr != nil {
+			return "", "", fmt.Errorf("%w, and removing the half-made user failed: %v", err, delErr)
+		}
 	}
-	token, err := session.KoboToken(ctx, id)
-	return existing, token, err
+	if err != nil {
+		return "", "", fmt.Errorf("CWA user %d: %w", id, err)
+	}
+	return existing, token, nil
+}
+
+func readerToken(ctx context.Context, base *url.URL, user, password string) (string, error) {
+	session, err := cwasync.Login(ctx, base, user, password)
+	if err != nil {
+		return "", err
+	}
+	return session.KoboToken(ctx)
 }
