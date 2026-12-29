@@ -12,13 +12,17 @@
    "articles": [
     "arch-capture"
    ],
-   "tests": []
+   "tests": [
+    "cmd/kobo-capture/live_test.go"
+   ]
   },
   "cmd/kobo-capture/sync.go": {
    "articles": [
     "arch-capture"
    ],
-   "tests": []
+   "tests": [
+    "cmd/kobo-capture/live_test.go"
+   ]
   },
   "cmd/match-eval/main.go": {
    "articles": [
@@ -31,6 +35,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/accounts/accounts_test.go",
     "internal/accounts/registry_test.go",
     "internal/capture/gate_test.go",
@@ -49,6 +54,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/accounts/accounts_test.go",
     "internal/accounts/registry_test.go",
     "internal/capture/gate_test.go",
@@ -67,6 +73,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/activity/page_test.go"
    ]
   },
@@ -75,6 +82,7 @@
     "arch-capture"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
@@ -88,6 +96,7 @@
     "arch-capture"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
@@ -101,6 +110,7 @@
     "arch-capture"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
@@ -114,6 +124,7 @@
     "arch-capture"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
@@ -127,6 +138,7 @@
     "arch-capture"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/capture/gate_test.go",
     "internal/capture/progress_test.go",
     "internal/capture/proxy_test.go",
@@ -140,6 +152,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -155,6 +168,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -170,6 +184,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -185,6 +200,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -200,6 +216,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -215,6 +232,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -230,6 +248,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -242,6 +261,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -259,6 +279,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -276,6 +297,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -293,6 +315,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -310,6 +333,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
     "internal/cwasync/nextup_test.go",
@@ -327,6 +351,7 @@
     "arch-highlights"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go"
    ]
@@ -336,6 +361,7 @@
     "arch-highlights"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go"
    ]
@@ -345,6 +371,7 @@
     "arch-highlights"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/highlights/highlights_test.go",
     "internal/highlights/learn_test.go"
    ]
@@ -354,6 +381,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/dryrun/worker_test.go",
     "internal/kobostore/client_test.go"
    ]
@@ -379,6 +407,7 @@
     "arch-phone"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -390,6 +419,7 @@
     "arch-phone"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -401,6 +431,7 @@
     "arch-phone"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -412,6 +443,7 @@
     "arch-phone"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -423,6 +455,7 @@
     "arch-phone"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/phone/library_test.go",
     "internal/phone/phone_test.go",
     "internal/setup/highlights_test.go",
@@ -444,6 +477,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/setup/highlights_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -453,6 +487,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/setup/highlights_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -462,6 +497,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/setup/highlights_test.go",
     "internal/setup/setup_test.go"
    ]
@@ -471,6 +507,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/activity/page_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
@@ -493,6 +530,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/activity/page_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
@@ -515,6 +553,7 @@
     "arch-matching"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/activity/page_test.go",
     "internal/cwasync/cwa_test.go",
     "internal/cwasync/librarylist_test.go",
@@ -537,6 +576,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/wanted/clients_test.go",
     "internal/wanted/wanted_test.go"
    ]
@@ -546,6 +586,7 @@
     "arch-cwa-sync"
    ],
    "tests": [
+    "cmd/kobo-capture/live_test.go",
     "internal/wanted/clients_test.go",
     "internal/wanted/wanted_test.go"
    ]

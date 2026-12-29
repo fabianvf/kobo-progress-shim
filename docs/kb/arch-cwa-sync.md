@@ -170,11 +170,23 @@ the shelf dropped it (seen 2026-12-18, shelf last modified 2026-11-11). A rename
 to the same name doesn't help either: SQLAlchemy writes nothing for an unchanged
 value, which is why touch renames to the name plus a space and back.
 
-CWA's edit-user form sets every role, sidebar and Kobo setting from what's
-posted, so an unchecked box that isn't sent is turned off, admin included.
-AdoptUser posts the form back as the page has it, changing only the password,
-the three roles and shelf-only sync. It answers 200 either way, so the new
-password is tried by logging in.
+The shim needs CWA 5.0 or later. Its web session (web.go) uses CWA's JSON API,
+/api/v1, because 5.0 removed the 4.x pages and their forms, POST /login included.
+CWA and the shim must be upgraded, and rolled back, together: this shim can't log
+in to 4.x, and one before it can't log in to 5.0. The Kobo API and OPDS calls are
+the same in both.
+
+CWA changes only the user fields and roles a PATCH names, so AdoptUser must send
+nothing it doesn't mean to set, or it overwrites the reader's own choice.
+
+CWA 5.0 gives a Kobo token only to its own user, so sign-up logs in as the reader
+for it, which also proves the password works. A new user whose token can't be had
+is deleted again, or the next try would fail on a taken name; an adopted one is
+never deleted.
+
+CWA allows one username 3 logins a minute and 40 a day. Collections are marked to
+sync one at a time, so the shelves in cmd/kobo-capture keep each reader's session.
+Logging in for each would stop a new reader's first run at the third.
 
 A Hardcover list's public field reads true even with privacy_setting_id 3,
 Private (2026-12-17). The setting is what counts; don't check public. Logged
@@ -214,7 +226,7 @@ nothing.
 Only a shelf's owner can mark it to sync to the Kobo, and the Kobo API creates
 shelves unmarked, so a shelf-only account's collections would never reach its
 device. For accounts setup made, the shim knows the CWA password and creates the
-shelf through the web form first; the Kobo API's create then returns it by name.
+shelf through the web session first; the Kobo API's create then returns it by name.
 A configured account syncs the whole library, where unmarked shelves still arrive
 as collections, unless it's given its CWA login (ACCOUNT_CWA_USER and
 ACCOUNT_CWA_PASSWORD). Then the shim marks its existing collections to sync too,
@@ -231,16 +243,6 @@ cookies back anyway. A standard jar would drop them and logins would quietly fai
 
 The Kobo API's create returns the user's existing shelf of the same name, so the
 sync makes names unique, and a person's own shelf with the same name is adopted.
-
-CWA hides a user's Kobo token from a request whose Host is localhost
-(cps/kobo_auth.py:76-90), and the shim reaches CWA as localhost in the pod, so its
-web sessions send Host cwa.internal instead. The first in-cluster signup, on
-2026-11-03, failed on exactly this. A signup that fails after creating the user
-deletes that user, so a retry doesn't hit a taken name.
-
-CWA's new-user form answers 200 whether or not it worked, ignoring the redirect
-its handler returns (cps/admin.py:1671-1683), so the user is looked up afterwards.
-Its refusal is in the page's alert, which is safe to log.
 
 LazyLibrarian's addBook with source HardCover keeps the Hardcover id as its BookID
 (seen 2026-11-03). For an author it doesn't have, the first call adds only the
@@ -277,6 +279,12 @@ Access was skipped.
 
 ## DECISION
 
+Next Up stays the shim's after CWA 5.0, 2026-12-29. CWA's own "Next in your series"
+only lists volumes after everything already released (next_books in
+cps/services/series_match.py), and Next Up only wants ones that are out, so CWA
+would never suggest book 4 of a finished series. Its Add also downloads through
+CWA's download sources, not LazyLibrarian.
+
 CWA's Kobo state endpoint rather than writing app.db, 2026-11-03. It runs CWA's
 own code, which updates the timestamp the Kobo sync checks (cps/ub.py:735).
 Writing app.db from the sidecar would depend on CWA's schema and skip that hook.
@@ -309,6 +317,13 @@ is the only place the next-up set itself is kept.
 ## VERIFY
 
     go test -race ./internal/accounts/ ./internal/cwasync/ ./internal/setup/ ./internal/wanted/
+    CWA_LIVE_URL=... go test -run LiveCWA -v ./cmd/kobo-capture   # a throwaway CWA only
+
+LiveCWA signs up, adopts, and makes collections, statuses and places against a real
+CWA. On 2026-12-29 it passed on a new v5.0.0, and on a copy upgraded from 4.0.8 with
+one book, split book files and OAuth login on. Readers signed up on 4.0.8 by v0.10.0
+kept their Kobo token, collections and place, and 4.0.8 started again on the data
+5.0 had migrated. Not tried: a real Kobo on 5.0, or signing in through authentik.
 
 Live on 2026-11-03: the first run marked 8 books Finished with no errors. A probe
 on throwaway CWA users created a collection, added, renamed, removed and deleted
@@ -321,8 +336,7 @@ were dropped. Nothing was written.
 
 On 2026-12-17 a throwaway CWA user was made, found by its email in another case,
 adopted, logged into with the new password (the old one refused), given a Kobo
-token and deleted. The form AdoptUser replays was checked against kobo-fabian's
-real edit page.
+token and deleted, on v4.0.8.
 
 On 2026-12-17 insert_list with privacy 3, insert_list_book, delete_list_book and
 update_list were run by hand on a throwaway private list on Fabian's Hardcover,
