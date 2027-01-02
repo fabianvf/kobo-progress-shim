@@ -38,7 +38,7 @@ func TestHighlightsPage(t *testing.T) {
 		mux := http.NewServeMux()
 		hc := func(context.Context, string) (string, error) { return "x", nil }
 		seen := func(context.Context, string) (time.Time, error) { return time.Time{}, nil }
-		New(fixedIdentity(email), registry(t), hc, &fakeCWA{}, seen, nextUps{}, "https://library.example").WithHighlights(books).Register(mux, "/setup")
+		New(fixedIdentity(email), registry(t), hc, &fakeCWA{}, seen, choices{nextUps{}, map[string]string{}}, "https://library.example").WithHighlights(books).Register(mux, "/setup")
 		s := httptest.NewServer(mux)
 		t.Cleanup(s.Close)
 		return s.URL + "/setup/"

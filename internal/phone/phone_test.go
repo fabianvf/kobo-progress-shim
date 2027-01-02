@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -231,7 +232,7 @@ func TestOnlyTheReadersLoginWorks(t *testing.T) {
 
 func TestEveryRouteNeedsALogin(t *testing.T) {
 	r := start(t)
-	for _, path := range []string{"/books", "/books/now", "/books/shelf/status:1", "/books/file/u-want", "/books/cover/u-want", "/sync/users/auth", "/sync/syncs/progress/x"} {
+	for _, path := range []string{"/books", "/books/now", "/books/kindle", "/books/shelf/status:1", "/books/file/u-want", "/books/cover/u-want", "/sync/users/auth", "/sync/syncs/progress/x"} {
 		resp, err := http.Get(r.http.URL + "/phone" + path)
 		if err != nil {
 			t.Fatal(err)
@@ -430,5 +431,65 @@ func TestChecksumIsKOReaders(t *testing.T) {
 	}
 	if got, err := checksum(bytes.NewReader(data), int64(len(data))); err != nil || got != hex.EncodeToString(sum.Sum(nil)) {
 		t.Fatalf("got %s, err %v", got, err)
+	}
+}
+
+func TestKindleGetsReadingNow(t *testing.T) {
+	r := start(t)
+	_, out := r.call("GET", "/books/kindle", "")
+	var got struct {
+		Books  []kindleBook
+		Notice string
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Notice != "Key expired" || len(got.Books) != 1 ||
+		got.Books[0] != (kindleBook{"u-want", "A & B", "Ann", "/books/file/u-want"}) {
+		t.Fatalf("got %s, err %v", out, err)
+	}
+}
+
+func TestPluginHoldsTheLogin(t *testing.T) {
+	r := start(t)
+	var out bytes.Buffer
+	if err := r.s.Plugin(context.Background(), r.user, "https://library.example/phone", &out); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	unpack(t, out.Bytes(), dir)
+	for _, name := range []string{"main.lua", "_meta.lua"} {
+		if data, err := os.ReadFile(filepath.Join(dir, "library.koplugin", name)); err != nil || len(data) == 0 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	login, _ := os.ReadFile(filepath.Join(dir, "library.koplugin/login.lua"))
+	if want := `library = "https://library.example/phone", username = "` + r.login.Username + `", password = "` + r.login.Password + `"`; !strings.Contains(string(login), want) {
+		t.Fatalf("login.lua = %s", login)
+	}
+	r.s.RemoveLogin(context.Background(), r.user)
+	if r.s.Plugin(context.Background(), r.user, "x", io.Discard) == nil {
+		t.Error("a plugin with no login")
+	}
+}
+
+// With only a Kindle, CWA is never asked for a kepub or told a Kobo's place.
+func TestOnlyAKindleLeavesCWAAlone(t *testing.T) {
+	r := start(t)
+	ctx := context.Background()
+	r.store.SetDevice(ctx, r.user, store.Kindle)
+	r.store.Put(ctx, store.Book{User: r.user, EntitlementID: "u-want", Status: "Reading"})
+	r.download()
+	r.turn("/body/DocFragment[1]/body/p[2]/text().0", 0.5)
+	r.clock = r.clock.Add(settle)
+	r.s.passOn(ctx)
+	if got := r.place(); got["device_id"] != "p1" {
+		t.Errorf("place = %v", got)
+	}
+	if len(r.cwa.placed) != 0 || r.cwa.states != 0 || r.cwa.downloads != 1 {
+		t.Errorf("placed %v, %d states, %d downloads", r.cwa.placed, r.cwa.states, r.cwa.downloads)
+	}
+	if len(*r.sent) != 1 {
+		t.Errorf("Hardcover heard %d times", len(*r.sent))
+	}
+	if waiting, _ := r.store.WaitingPhonePlaces(ctx); len(waiting) != 0 {
+		t.Errorf("waiting %+v", waiting)
 	}
 }

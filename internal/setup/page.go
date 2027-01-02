@@ -1,17 +1,19 @@
 // Package setup is the page a new reader uses to join: they sign in through
 // Cloudflare Access, paste their Hardcover API key, and get the one line to put
-// on their Kobo. The shim makes their CWA account itself, so CWA is never theirs
+// on their Kobo, or the plugin for their Kindle. The shim makes their CWA account itself, so CWA is never theirs
 // to deal with. It runs on its own port, never the Kobo's, at a path of the
 // library's address.
 package setup
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"regexp"
@@ -21,6 +23,7 @@ import (
 	"github.com/fabianvf/kobo-progress-shim/internal/accounts"
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
 	"github.com/fabianvf/kobo-progress-shim/internal/phone"
+	"github.com/fabianvf/kobo-progress-shim/internal/store"
 )
 
 // Identity says who's asking. Access is the real one.
@@ -42,18 +45,23 @@ type CWA interface {
 // Seen reports when a user's Kobo last produced anything.
 type Seen func(ctx context.Context, user string) (time.Time, error)
 
-// NextUp is the reader's switch for keeping the next book in each series they're
-// reading on Want to Read and in a Next Up collection.
-type NextUp interface {
+// Choices are the reader's own settings. NextUp keeps the next book in each
+// series they're reading on Want to Read and in a Next Up collection. Device is
+// what they read on: store.Kobo, store.Kindle or store.Both.
+type Choices interface {
+	Device(ctx context.Context, user string) (string, error)
+	SetDevice(ctx context.Context, user, device string) error
 	NextUp(ctx context.Context, user string) (bool, error)
 	SetNextUp(ctx context.Context, user string, on bool) error
 }
 
-// Phone is the reader's login for reading on their phone.
+// Phone is the reader's login for reading on their phone or Kindle. Plugin writes
+// the Kindle's KOReader plugin, with the login in it.
 type Phone interface {
 	Login(ctx context.Context, user string) (phone.Login, bool, error)
 	NewLogin(ctx context.Context, user string) error
 	RemoveLogin(ctx context.Context, user string) error
+	Plugin(ctx context.Context, user, library string, w io.Writer) error
 }
 
 type Page struct {
@@ -62,7 +70,7 @@ type Page struct {
 	hardcover Hardcover
 	cwa       CWA
 	seen      Seen
-	nextUp    NextUp
+	choices   Choices
 	publicURL string // what the Kobo's api_endpoint starts with
 	phone     Phone  // nil leaves the phone section off
 	phoneURL  string
@@ -76,8 +84,8 @@ func (p *Page) WithPhone(ph Phone, path string) *Page {
 	return p
 }
 
-func New(identity Identity, registry *accounts.Registry, hc Hardcover, cwa CWA, seen Seen, nextUp NextUp, publicURL string) *Page {
-	return &Page{identity: identity, registry: registry, hardcover: hc, cwa: cwa, seen: seen, nextUp: nextUp, publicURL: strings.TrimSuffix(publicURL, "/")}
+func New(identity Identity, registry *accounts.Registry, hc Hardcover, cwa CWA, seen Seen, choices Choices, publicURL string) *Page {
+	return &Page{identity: identity, registry: registry, hardcover: hc, cwa: cwa, seen: seen, choices: choices, publicURL: strings.TrimSuffix(publicURL, "/")}
 }
 
 // newKeyURL opens Hardcover's New API Key form with only the scopes the shim
@@ -120,9 +128,9 @@ details{border-top:1px solid var(--line);padding:.6rem 0}details:first-of-type{b
 .status{padding:.7rem .9rem;border-radius:9px;background:var(--code)}
 </style></head><body><main>
 <h1>Welcome to the library</h1>
-<p class="lede">Signed in as {{.Email}}. This connects your Kobo to the family library and to
+<p class="lede">Signed in as {{.Email}}. This connects your {{.Reader}} to the family library and to
 <a href="https://hardcover.app">Hardcover</a>, a free site for tracking what you read. After this you only need two things:
-Hardcover to pick books, and your Kobo to read them.</p>
+Hardcover to pick books, and your {{.Reader}} to read them.</p>
 {{if .Error}}<p class="card error">{{.Error}}</p>{{end}}
 
 {{if .Endpoint}}
@@ -135,7 +143,13 @@ Hardcover to pick books, and your Kobo to read them.</p>
 {{else}}<section class="card done"><h2><span class="num">✓</span>Hardcover is connected</h2>
 <p class="ok">Connected as {{.HardcoverUser}}.</p></section>{{end}}
 
-<section class="card"><h2><span class="num">2</span>Point your Kobo at the library</h2>
+{{if .Phone}}<section class="card" id="device"><h2>What do you read on?</h2>
+<form method="post" action="device">
+<p>{{range .Devices}}<label style="margin-right:1.2rem"><input type="radio" name="device" value="{{.Value}}"{{if .On}} checked{{end}} onchange="this.form.submit()"> {{.Label}}</label>{{end}}</p>
+<noscript><p><button class="button">Save</button></p></noscript>
+</form></section>{{end}}
+
+{{if .Kobo}}<section class="card"><h2><span class="num">2</span>Point your Kobo at the library</h2>
 <p>A one-time change to one line in a settings file on your Kobo. It takes about five minutes, and you can undo it any time.</p>
 <ol>
 <li>Plug your Kobo into a computer with its USB cable, and tap <b>Connect</b> on the Kobo when it asks.</li>
@@ -151,11 +165,49 @@ If there's no <code>api_endpoint=</code> line, add yours on a new line just belo
 <li>Sync the Kobo: tap the sync icon (two circling arrows) at the top of the home screen.</li>
 </ol>
 <p class="status">{{if .Seen}}✓ Your Kobo has synced with the library, most recently {{.Seen}}.{{else}}Your Kobo hasn't synced with the library yet. Reload this page after step 7 to check.{{end}}</p>
-</section>
+</section>{{end}}
+
+{{if .Kindle}}<section class="card" id="kindle"><h2><span class="num">2</span>Connect your Kindle to the library</h2>
+<p>Amazon's reader can't use this library, so you'll unlock the Kindle (people call it jailbreaking) and add <a href="https://koreader.rocks">KOReader</a>,
+a free reading app. Amazon's reader and your Amazon books stay on the Kindle, and you can switch between the two. Allow an hour, and ask Fabian if you'd like help.</p>
+<p><b>Before you start:</b> this isn't supported by Amazon. Problems are rare, but something could go wrong, and Amazon may not help if it does.</p>
+<ol>
+<li><b>Turn on airplane mode now</b>, and leave it on until the guide in step 3 says otherwise. A Kindle update can close the way in.</li>
+<li><b>Look up your Kindle.</b> On the Kindle, open <b>Settings</b> → <b>Device options</b> → <b>Device info</b>, and note the serial number and the firmware version.</li>
+<li><b>Unlock it.</b> Read <a href="https://kindlemodding.org/jailbreaking/">this introduction</a>, then answer the questions in the
+<a href="https://kindlemodding.org/jailbreak-wizard.html">jailbreak finder</a>. It picks the right guide for your exact Kindle. Follow that guide to the end.
+If it finds none, stop here and tell Fabian: there's no way in for that Kindle yet.</li>
+<li><b>Install KOReader.</b> Restart the Kindle and turn Wi-Fi on. In the search bar on the home screen type <code>;kpm update</code> and press enter.
+When the home screen is back, do the same with <code>;kpm install koreader</code>. A KOReader icon appears in your library after a minute or so. Don't open it yet.</li>
+<li><b>Get your library plugin</b> on a computer.
+{{if .PhoneUser}}<br><a class="button" href="library.koplugin.zip">Download the plugin</a><br>
+Keep it private: your library login is inside. Unzip it, which gives you a folder called <code>library.koplugin</code>.
+{{else}}<form method="post" action="phone"><p><button class="button" name="do" value="kindle">Make my plugin</button></p></form>{{end}}</li>
+<li><b>Copy it to the Kindle.</b> Plug the Kindle into the computer, open it there, and put the whole <code>library.koplugin</code> folder into <code>koreader</code> → <code>plugins</code>.
+If a Mac doesn't show the Kindle in Finder, use the free app <a href="https://openmtp.ganeshrvel.com">OpenMTP</a>. Then eject the Kindle and unplug it.</li>
+<li><b>Open KOReader</b> with Wi-Fi on. It connects by itself, and the books you're reading arrive in a few minutes. Close the guide it opens with the first time to see them.</li>
+</ol>
+<p class="status">{{if .PhoneSeen}}✓ Your library login was last used {{.PhoneSeen}}.{{else}}Your Kindle hasn't connected yet. Reload this page after the last step to check.{{end}}</p>
+<h3>Using it</h3>
+<ul>
+<li>Books in <b>Currently Reading</b> and <b>Next Up</b> arrive by themselves when KOReader is open with Wi-Fi on. Your progress goes to Hardcover, and reaching the end marks the book read.</li>
+<li>For anything else, like <b>Want to Read</b>: tap the top of the screen on KOReader's list of books, and under the tools icon choose <b>Library</b> → <b>Find more books in the catalog</b> → <b>Library</b>.</li>
+<li>Choose <b>Exit</b> in KOReader's menu to go back to Amazon's reader. Do that before plugging the Kindle into a computer too.</li>
+<li>The library never deletes a book from your Kindle. Ones you delete stay deleted.</li>
+</ul>
+<details><summary>No books arrived</summary><p>Mark a book <b>Currently Reading</b> on Hardcover, give it an hour, then use <b>Library</b> → <b>Get new books now</b>. If there's no Library in the tools menu, check the folder is at
+<code>koreader/plugins/library.koplugin</code> and has <code>main.lua</code> directly inside it, then restart KOReader.</p></details>
+<details><summary>I can't copy files to the Kindle</summary><p>You can type the details in instead, though books then don't arrive by themselves. In KOReader's <b>OPDS catalog</b>, add a catalog with the first address. With a book open, go to <b>Progress sync</b>,
+set the second as the custom sync server, and log in.
+{{if .PhoneUser}}{{template "copy" (line "Catalog URL" "kindle-books" .PhoneBooks)}}{{template "copy" (line "Sync server" "kindle-sync" .PhoneSync)}}{{template "copy" (line "Username" "kindle-user" .PhoneUser)}}{{template "copy" (line "Password" "kindle-password" .PhonePassword)}}{{end}}</p></details>
+<details><summary>It stopped working after a Kindle update</summary><p>Unlocking blocks Amazon's updates, but if one gets through, go back to the jailbreak finder. Don't factory reset the Kindle without asking first: it can remove the unlock for good.</p></details>
+{{if .PhoneUser}}<details><summary>Lost your Kindle?</summary><p>A new login stops the old one working at once. Download the plugin again afterwards and replace the folder on your Kindle. If you read on your phone, put the new login in there too.</p>
+<form method="post" action="phone"><p><button class="button" name="do" value="kindle">Make a new login</button></p></form></details>{{end}}
+</section>{{end}}
 
 {{if .Phone}}<section class="card" id="phone"><h2>Read on your phone (optional)</h2>
 <p>Read the same books on an iPhone or Android phone with <a href="https://readest.com">Readest</a>, a free reading app.
-Your shelves show up there, your progress goes to Hardcover, and you can move between your phone and your Kobo.</p>
+Your shelves show up there, your progress goes to Hardcover, and you can move between your phone and your {{.Reader}}.</p>
 {{if .PhoneUser}}
 <p>Open this page on your phone, so you can copy each line and paste it into Readest.</p>
 <ol>
@@ -172,17 +224,18 @@ Set <b>New books</b> to <b>Download</b>. Books in Currently Reading and Next Up 
 Press <b>Connect</b>. Then set <b>Sync Strategy</b> to <b>Always use latest</b>, and leave <b>Checksum Method</b> on <b>File Content</b>.</li>
 </ol>
 <p class="status">{{if .PhoneSeen}}✓ Your phone has connected, most recently {{.PhoneSeen}}.{{else}}Your phone hasn't connected yet. Reload this page after step 2 to check.{{end}}</p>
-<h3>Moving between your phone and your Kobo</h3>
+<h3>Moving between your phone and your {{.Reader}}</h3>
 <ul>
-<li><b>Phone to Kobo:</b> stop reading for half a minute with Readest still open, then sync the Kobo before you open the book. It only ever moves your Kobo forward, never back.</li>
+{{if .Kindle}}<li><b>Phone and Kindle:</b> stop reading for half a minute with Wi-Fi on, then open the book on the other one. It goes to the newest place.</li>
+{{end}}{{if .Kobo}}<li><b>Phone to Kobo:</b> stop reading for half a minute with Readest still open, then sync the Kobo before you open the book. It only ever moves your Kobo forward, never back.</li>
 <li><b>Kobo to phone:</b> sync the Kobo when you stop, then open the book in Readest.</li>
-<li>Hardcover hears from your phone a couple of minutes after you stop reading. Reaching the end marks the book read.</li>
-<li>Only books downloaded from this catalog sync. Libby loans and books bought from Kobo stay on the Kobo.</li>
+{{end}}<li>Hardcover hears from your phone a couple of minutes after you stop reading. Reaching the end marks the book read.</li>
+<li>Only books downloaded from this catalog sync.{{if .Kobo}} Libby loans and books bought from Kobo stay on the Kobo.{{end}}</li>
 </ul>
 <details><summary>Some books are missing</summary><p>Downloads stop if Readest closes or goes to the background. Open it again and leave it open for a few minutes, and it carries on. A book also has to be in the library: one you've just added on Hardcover can take a day to arrive.</p></details>
 <details><summary>My books aren't in folders, or all say unread</summary><p>Readest keeps its own bookshelf and can't take your Hardcover shelves or what you've read from the library yet. A book counts as unread there until you open it, and then it goes to your place. To make folders yourself, press and hold a book, pick any others, and tap <b>Group</b>.</p></details>
-<details><summary>My place didn't move</summary><p>Check the phone was online when you stopped reading. If the book was already in Readest from somewhere else, delete it there and download it again from the Library catalog. If the Kobo had the book open while it synced, close the book, sync, and open it again.</p></details>
-<details><summary>Lost your phone, or want to turn this off?</summary><p>A new login stops the old one working at once, and you'll need to put the new one in Readest in both places. Turning it off leaves books already on the phone there.</p>
+<details><summary>My place didn't move</summary><p>Check the phone was online when you stopped reading. If the book was already in Readest from somewhere else, delete it there and download it again from the Library catalog.{{if .Kobo}} If the Kobo had the book open while it synced, close the book, sync, and open it again.{{end}}</p></details>
+<details><summary>Lost your phone, or want to turn this off?</summary><p>A new login stops the old one working at once, and you'll need to put the new one in Readest in both places{{if .Kindle}}, and the plugin on your Kindle again{{end}}. Turning it off leaves books already on the phone there{{if .Kindle}}, and disconnects your Kindle too{{end}}.</p>
 <form method="post" action="phone"><p><button class="button" name="do" value="new">Make a new login</button> <button class="button" name="do" value="off">Turn off phone reading</button></p></form></details>
 {{else}}<form method="post" action="phone"><p><button class="button" name="do" value="new">Set up my phone</button></p></form>{{end}}
 </section>{{end}}
@@ -194,14 +247,14 @@ Press <b>Connect</b>. Then set <b>Sync Strategy</b> to <b>Always use latest</b>,
 <p class="muted">For every series where you've read or are reading a book, the library finds the next one that's out, and within the hour:</p>
 <ul class="muted">
 <li>marks it <b>Want to Read</b> on Hardcover if it isn't on one of your shelves yet, so it's fetched like any other book you want. Hardcover may show that on your profile's activity.</li>
-<li>keeps a <b>Next Up</b> collection on your Kobo with just those books.</li>
+<li>{{if .Kobo}}keeps a <b>Next Up</b> collection on your Kobo with just those books{{else}}puts it in <b>Next Up</b>, so it arrives on your Kindle by itself{{end}}.</li>
 </ul>
 <p class="muted">Each book is only added once, so if you take one off Want to Read it stays off. Series you paused or didn't finish are skipped.
 Turning this off removes the Next Up collection, and leaves your Want to Read as it is.</p>
 <noscript><p><button class="button">Save</button></p></noscript>
 </form></section>
 
-{{if .Highlights}}<section class="card" id="highlights"><h2>Your highlights and notes</h2>
+{{if and .Highlights .Kobo}}<section class="card" id="highlights"><h2>Your highlights and notes</h2>
 {{if .HighlightsOn}}<p class="ok">Your Kobo's highlights are being saved.</p>
 <p><a class="button" href="highlights">See my highlights</a></p>
 <ul>
@@ -219,13 +272,13 @@ Plug the Kobo into a computer and copy its hidden <code>.kobo</code> folder some
 
 <section class="card"><h2>What happens next</h2>
 <ul>
-<li>Your Kobo gets a collection called <b>Hardcover</b> with every book on your Hardcover shelves and lists, plus one for each shelf and list,
+{{if .Kobo}}<li>Your Kobo gets a collection called <b>Hardcover</b> with every book on your Hardcover shelves and lists, plus one for each shelf and list,
 like <b>Want to Read</b> and <b>Read</b>. Find them under <b>My Books</b> → <b>Collections</b>.</li>
-<li>To get a new book, <a href="https://hardcover.app/search">find it on Hardcover</a> and mark it <b>Want to Read</b>. If the library doesn't have it yet,
-it's fetched, usually within a day, and shows up after your next sync.</li>
-<li>Your progress goes to Hardcover whenever the Kobo syncs, and finishing a book marks it read. Books you mark read on Hardcover show as finished on your Kobo.</li>
+{{end}}<li>To get a new book, <a href="https://hardcover.app/search">find it on Hardcover</a> and mark it <b>Want to Read</b>. If the library doesn't have it yet,
+it's fetched, usually within a day.{{if .Kobo}} It shows up after your next sync.{{end}}{{if .Kindle}} Mark it <b>Currently Reading</b> when you want it on your Kindle.{{end}}</li>
+{{if .Kobo}}<li>Your progress goes to Hardcover whenever the Kobo syncs, and finishing a book marks it read. Books you mark read on Hardcover show as finished on your Kobo.</li>
 <li>Books you've bought from Kobo, and Libby loans, keep working as before.</li>
-</ul></section>
+{{end}}</ul></section>
 
 {{if .CWAUser}}<section class="card"><h2>Browse the library on the web (optional)</h2>
 <p>You never need this, but you can see the whole library and your collections at <a href="{{.LibraryURL}}">{{.LibraryURL}}</a>.
@@ -233,13 +286,13 @@ Sign in there with the <b>Home account</b> button, the same family sign-in as th
 </section>{{end}}
 
 <section class="card"><h2>If something goes wrong</h2>
-<details><summary>The Kobo says it can't sync</summary><p>Plug it back in and check the <code>api_endpoint=</code> line matches yours above exactly, with nothing else on the line.</p></details>
-<details><summary>It stopped working after a while</summary><p>If you didn't choose <b>Never</b> when making your Hardcover key, it has expired. Make a new one with the link below and paste it here.
-If it stopped after a Kobo update or reset, check the <code>api_endpoint=</code> line is still there.</p></details>
+{{if .Kobo}}<details><summary>The Kobo says it can't sync</summary><p>Plug it back in and check the <code>api_endpoint=</code> line matches yours above exactly, with nothing else on the line.</p></details>
+{{end}}<details><summary>It stopped working after a while</summary><p>If you didn't choose <b>Never</b> when making your Hardcover key, it has expired. Make a new one with the link below and paste it here.{{if .Kobo}}
+If it stopped after a Kobo update or reset, check the <code>api_endpoint=</code> line is still there.{{end}}</p></details>
 <details><summary>A book isn't showing up</summary><p>Make sure it's on one of your Hardcover shelves or lists, give it a day if the library had to fetch it, then sync. Still missing? Ask Fabian.</p></details>
-<details><summary>Undo everything</summary><p>Change the line back to <code>api_endpoint=https://storeapi.kobo.com</code> and sync. Your Kobo goes back to syncing with Kobo only,
+{{if .Kobo}}<details><summary>Undo everything</summary><p>Change the line back to <code>api_endpoint=https://storeapi.kobo.com</code> and sync. Your Kobo goes back to syncing with Kobo only,
 and books from the library may disappear from it.</p></details>
-</section>
+{{end}}</section>
 
 <section class="card"><h2>{{if .Configured}}Your Hardcover key{{else}}Replace your Hardcover key{{end}}</h2>
 <p class="muted">Only needed if your key expired or you made a new one. <a href="` + newKeyURL + `">Make a new key</a>, then paste it here.</p>
@@ -248,7 +301,7 @@ and books from the library may disappear from it.</p></details>
 <ol>
 <li>No Hardcover account yet? <a href="https://hardcover.app">Join Hardcover</a> first. It's free.</li>
 <li>Put a few books on your <b>Want to Read</b> shelf: <a href="https://hardcover.app/search">search for a book</a>, open it, and choose <b>Want to Read</b>.
-You can add more any time, and each one will come to your Kobo.</li>
+You can add more any time, and each one is fetched for the library.</li>
 <li>Make a key for the library: <a class="button" href="` + newKeyURL + `" target="_blank" rel="noopener">Make a Hardcover key</a><br>
 Hardcover's form opens with the right permissions already ticked. Name it <b>Library</b> and change <b>Expiration</b> to <b>Never</b>,
 since the library stops syncing your reading when the key expires. Press <b>Create Key</b> and copy the key it shows you. It's only shown once.</li>
@@ -272,6 +325,24 @@ type pageData struct {
 	PhoneUser, PhonePassword, PhoneBooks, PhoneSync, PhoneSeen string
 
 	Highlights, HighlightsOn bool
+
+	Kobo, Kindle bool
+	Reader       string // what to call what they read on
+	Devices      []deviceChoice
+}
+
+type deviceChoice struct {
+	Value, Label string
+	On           bool
+}
+
+func (d *pageData) readsOn(device string) {
+	d.Kobo, d.Kindle = device != store.Kindle, device != store.Kobo
+	d.Reader = map[string]string{store.Kobo: "Kobo", store.Kindle: "Kindle", store.Both: "Kobo and Kindle"}[device]
+	for _, c := range []deviceChoice{{store.Kobo, "Kobo", false}, {store.Kindle, "Kindle", false}, {store.Both, "Both", false}} {
+		c.On = c.Value == device
+		d.Devices = append(d.Devices, c)
+	}
 }
 
 // Register serves the page at prefix, such as "/setup/". The tunnel sends that
@@ -287,6 +358,8 @@ func (p *Page) Register(mux *http.ServeMux, prefix string) {
 	mux.Handle("POST "+prefix+"next-up", same.Handler(http.HandlerFunc(p.setNextUp)))
 	if p.phone != nil {
 		mux.Handle("POST "+prefix+"phone", same.Handler(http.HandlerFunc(p.setPhone)))
+		mux.Handle("POST "+prefix+"device", same.Handler(http.HandlerFunc(p.setDevice)))
+		mux.HandleFunc("GET "+prefix+"library.koplugin.zip", p.plugin)
 	}
 	if p.saved != nil {
 		mux.Handle("POST "+prefix+"highlights", same.Handler(http.HandlerFunc(p.setHighlights)))
@@ -308,13 +381,18 @@ func (p *Page) show(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Page) render(w http.ResponseWriter, r *http.Request, email, problem string) {
-	data := pageData{Email: email, Error: problem}
+	data := pageData{Email: email, Error: problem, Reader: "e-reader"}
 	if a, configured, ok := p.registry.ByEmail(email); ok {
 		data.Configured = configured
 		data.Endpoint = p.publicURL + "/kobo/" + a.KoboToken
 		data.HardcoverUser = a.Name
 		data.LibraryURL, data.CWAUser = p.publicURL+"/", a.CWAUser
-		if on, err := p.nextUp.NextUp(r.Context(), a.Key()); err == nil {
+		device, err := p.choices.Device(r.Context(), a.Key())
+		if err != nil || p.phone == nil { // a Kindle reads through the phone's login
+			device = store.Kobo
+		}
+		data.readsOn(device)
+		if on, err := p.choices.NextUp(r.Context(), a.Key()); err == nil {
 			data.NextUp = on
 		}
 		if when, err := p.seen(r.Context(), a.Key()); err == nil && !when.IsZero() {
@@ -411,7 +489,7 @@ func (p *Page) setNextUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	on := r.FormValue("on") != ""
-	if err := p.nextUp.SetNextUp(r.Context(), a.Key(), on); err != nil {
+	if err := p.choices.SetNextUp(r.Context(), a.Key(), on); err != nil {
 		log.Printf("setup %s: %v", accounts.Key(email), err)
 		p.render(w, r, email, "Saving that failed. Ask Fabian to look at the shim's log.")
 		return
@@ -438,9 +516,12 @@ func (p *Page) setPhone(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, email, "Connect Hardcover first.")
 		return
 	}
-	what := r.FormValue("do")
+	what, back := r.FormValue("do"), "phone"
+	if what == "kindle" {
+		back = "kindle"
+	}
 	switch what {
-	case "new":
+	case "new", "kindle":
 		err = p.phone.NewLogin(r.Context(), a.Key())
 	case "off":
 		err = p.phone.RemoveLogin(r.Context(), a.Key())
@@ -454,7 +535,52 @@ func (p *Page) setPhone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("setup: account %s phone login %s", a.Key(), what)
-	http.Redirect(w, r, "./#phone", http.StatusSeeOther)
+	http.Redirect(w, r, "./#"+back, http.StatusSeeOther)
+}
+
+func (p *Page) setDevice(w http.ResponseWriter, r *http.Request) {
+	email, err := p.identity.Email(r)
+	if err != nil {
+		p.notSignedIn(w, err)
+		return
+	}
+	a, _, ok := p.registry.ByEmail(email)
+	if !ok {
+		p.render(w, r, email, "Connect Hardcover first.")
+		return
+	}
+	device := r.FormValue("device")
+	if err := p.choices.SetDevice(r.Context(), a.Key(), device); err != nil {
+		log.Printf("setup %s: %v", accounts.Key(email), err)
+		p.render(w, r, email, "Saving that failed. Ask Fabian to look at the shim's log.")
+		return
+	}
+	log.Printf("setup: account %s reads on %s", a.Key(), device)
+	http.Redirect(w, r, "./#device", http.StatusSeeOther)
+}
+
+// plugin sends the Kindle's KOReader plugin, with the reader's login in it.
+func (p *Page) plugin(w http.ResponseWriter, r *http.Request) {
+	email, err := p.identity.Email(r)
+	if err != nil {
+		p.notSignedIn(w, err)
+		return
+	}
+	a, _, ok := p.registry.ByEmail(email)
+	if !ok {
+		p.render(w, r, email, "Connect Hardcover first.")
+		return
+	}
+	var file bytes.Buffer
+	if err := p.phone.Plugin(r.Context(), a.Key(), p.phoneURL, &file); err != nil {
+		log.Printf("setup %s: %v", accounts.Key(email), err)
+		p.render(w, r, email, "Making the plugin failed. Press Make my plugin first, or ask Fabian to look at the shim's log.")
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="library.koplugin.zip"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(file.Bytes())
 }
 
 var unsafeName = regexp.MustCompile(`[^a-z0-9._-]+`)
