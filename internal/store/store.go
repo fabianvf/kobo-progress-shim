@@ -108,6 +108,10 @@ CREATE TABLE IF NOT EXISTS library_list_added (
 	hardcover_id INTEGER NOT NULL,
 	PRIMARY KEY (user, hardcover_id)
 );
+CREATE TABLE IF NOT EXISTS reading_on (
+	user TEXT PRIMARY KEY,
+	device TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS phone_logins (
 	user TEXT PRIMARY KEY,
 	sealed BLOB NOT NULL,

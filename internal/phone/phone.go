@@ -75,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	feed := func(path string, h handler) { mux.HandleFunc("GET "+s.prefix+"/books"+path, s.signedIn(h)) }
 	feed("", s.root)
 	feed("/now", s.readingNow)
+	feed("/kindle", s.kindleBooks)
 	feed("/shelf/{key}", s.shelf)
 	feed("/file/{uuid}", s.file)
 	feed("/cover/{uuid}", s.cover)

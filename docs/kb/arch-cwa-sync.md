@@ -141,7 +141,10 @@ be reached without passing Access, so a bare email header proves nothing. Each
 email gets one account and can only see or change its own. A configured account
 with an email (ACCOUNT_EMAIL, or email in ACCOUNTS_FILE) is shown on the page but
 not changed there, and setup won't make that email a second account. The page also
-makes, replaces and removes the reader's phone login (arch-phone), and turns on,
+asks what the reader reads on, a Kobo, a Kindle or both, and shows the steps for it. A
+Kindle reader still gets a CWA account with a Kobo token, since their shelves are kept
+as that account's collections. It makes, replaces and removes the login their phone and
+Kindle share (arch-phone), and turns on,
 shows and downloads their highlights (arch-highlights), for configured accounts too. Accounts made there
 are sealed with ACCOUNTS_KEY, which the store never holds, and can't claim a Kobo
 a configured account already has. The page tells the reader to browse CWA with its

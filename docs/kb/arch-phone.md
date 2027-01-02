@@ -8,13 +8,17 @@ see_also:
   - arch-kobo-traffic
   - arch-matching
 ---
-# Reading on a phone
+# Reading on a phone or a Kindle
 
 A reader can use Readest on their phone alongside the Kobo. The shim serves an
 OPDS feed of their Hardcover shelves and a KOReader sync server, on `PHONE_ADDR`
 under `/phone`, off when that's unset. Progress goes to Hardcover through the
 same worker as a Kobo's, and the place in the book goes both ways between phone
 and Kobo.
+
+A jailbroken Kindle uses the same feed, sync and login through KOReader, with a
+plugin of ours (internal/phone/library.koplugin). The setup page gives the plugin as
+a zip with the reader's login inside. "Phone" below covers a Kindle too.
 
 ## INVARIANT
 
@@ -47,6 +51,13 @@ its own place is the Kobo's newer one.
 
 If CWA can't be asked for the Kobo's place, the phone gets an error, not the
 shim's older place, because Readest would then upload over a newer one.
+
+The plugin never deletes a book and never fetches one twice, so a book the reader
+deletes stays deleted. What it has fetched is in settings/library.lua on the Kindle.
+
+A reader whose device is Kindle (store/device.go) has no Kobo to keep in step, so
+CWA isn't asked for its place or sent one, which would also make a kepub of every book
+they open. "Both" does everything.
 
 CWA is only asked for the state of a book with reported progress, because asking
 makes an unread state that then goes to the Kobo (arch-cwa-sync).
@@ -97,6 +108,23 @@ Readest tries KOReader's headers first, X-Auth-Key being the password's MD5, the
 basic auth. After a 401 it tries to register, and shows a 402 there as "Invalid
 credentials".
 
+KOReader's own catalog sync isn't enough for a Kindle. It reads a feed from the top
+until the last book it fetched, and our feed is in CWA's order, so an older book moved
+to Currently Reading would never arrive. v2026.07.1 also can't run it by itself. So the
+plugin fetches `/books/kindle`, the Reading Now books as JSON, and keeps its own list.
+
+The plugin writes into KOReader's settings, which a running plugin holds in memory and
+writes back. A first start opens KOReader's guide, so Progress sync is already running
+then and has to be changed in place, not in its file. Progress sync has had its own
+file, settings/kosync.lua, only since 2026.07, so an older KOReader is told to update.
+It also turns its automatic sync off unless wifi_enable_action is turn_on.
+
+The plugin names files as KOReader's catalog does, "Author - Title.epub", with the
+authors joined by ", " and "Unknown Author" for none, so a book fetched one way isn't
+fetched again the other.
+
+KOReader ignores a place whose percent is the one it's already at.
+
 CWA runs a metadata export on each download, which is slow, so files are kept in
 PHONE_CACHE, up to 256 MB. It's on the capture emptyDir (1 GiB, with the recorder
 capped at 512 MiB): raising either cap past the volume's limit evicts the pod.
@@ -120,9 +148,16 @@ and lists can pass 1,000 books, so those are picked by hand from the catalog.
 Forward only for the Kobo, 2026-12-25: a phone left open on an old page must not
 move the Kobo back. The cost is that going back on purpose doesn't carry over.
 
+Jailbreak and KOReader for Kindles, 2027-01-01. Amazon's own reader can't report
+progress anywhere we can read it, and Send to Kindle has the same gap. CWA 5.0's
+KOReader plugin sends progress to CWA, past the shim's matching. The setup page links
+to KindleModding's jailbreak finder and doesn't copy any steps, since the right
+jailbreak depends on the model and firmware and changes every few months.
+
 ## VERIFY
 
     go test -race ./internal/phone/ ./internal/place/
+    KOREADER=<unpacked koreader>/lib/koreader xvfb-run go test -run RealKOReader -v ./internal/phone   # Linux
     PLACE_BOOKS="<path without extension> ..." go test -run RealBooks -v ./internal/place
 
 On 2026-12-25 all 32,601 koboSpans of Ancillary Mercy and A Court of Wings and
@@ -134,7 +169,12 @@ On 2026-12-25 Readest's own sync code, main at 25d01ab bundled with its app part
 stubbed, ran against library.go with test books: it signed in, listed, downloaded, sent
 and fetched a place, and followed a book to another shelf.
 
-Not yet seen live: the Readest app using library.go, and a Kobo moving to a place
+On 2027-01-01 RealKOReader passed on KOReader v2026.07.1 for Linux arm64: the plugin
+set itself up, fetched the book, sent its place, went to a newer place from the Kobo,
+took a replaced login, and left a deleted book deleted.
+
+Not yet seen live: any of this on a real Kindle, including Wi-Fi coming and going, and
+copying the plugin over from a Mac. Also the Readest app using library.go, and a Kobo moving to a place
 the shim sent.
 
 ## SEE ALSO

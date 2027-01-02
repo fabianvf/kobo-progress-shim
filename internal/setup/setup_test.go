@@ -22,6 +22,7 @@ import (
 	"github.com/fabianvf/kobo-progress-shim/internal/accounts"
 	"github.com/fabianvf/kobo-progress-shim/internal/hardcover"
 	"github.com/fabianvf/kobo-progress-shim/internal/phone"
+	"github.com/fabianvf/kobo-progress-shim/internal/store"
 )
 
 type fixedIdentity string
@@ -49,6 +50,23 @@ func (n nextUps) SetNextUp(_ context.Context, user string, on bool) error {
 	return nil
 }
 
+type choices struct {
+	nextUps
+	devices map[string]string
+}
+
+func (c choices) Device(_ context.Context, user string) (string, error) {
+	if d := c.devices[user]; d != "" {
+		return d, nil
+	}
+	return store.Kobo, nil
+}
+
+func (c choices) SetDevice(_ context.Context, user, device string) error {
+	c.devices[user] = device
+	return nil
+}
+
 type phones map[string]phone.Login
 
 func (p phones) Login(_ context.Context, user string) (phone.Login, bool, error) {
@@ -64,6 +82,15 @@ func (p phones) NewLogin(_ context.Context, user string) error {
 func (p phones) RemoveLogin(_ context.Context, user string) error {
 	delete(p, user)
 	return nil
+}
+
+func (p phones) Plugin(_ context.Context, user, library string, w io.Writer) error {
+	l, ok := p[user]
+	if !ok {
+		return errors.New("no login")
+	}
+	_, err := io.WriteString(w, library+" "+l.Password)
+	return err
 }
 
 type fakeCWA struct {
@@ -115,7 +142,7 @@ func server(t *testing.T, id Identity, reg *accounts.Registry, cwa CWA) *prefixe
 	}
 	seen := func(context.Context, string) (time.Time, error) { return time.Time{}, nil }
 	mux := http.NewServeMux()
-	New(id, reg, hc, cwa, seen, nextUps{}, "https://library.example").WithPhone(phones{}, "/phone").Register(mux, "/setup")
+	New(id, reg, hc, cwa, seen, choices{nextUps{}, map[string]string{}}, "https://library.example").WithPhone(phones{}, "/phone").Register(mux, "/setup")
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return &prefixed{s, s.URL + "/setup/"}
@@ -372,5 +399,46 @@ func TestADroppedRequestDoesNotBlockSigningIn(t *testing.T) {
 	second.Header.Set("Cf-Access-Jwt-Assertion", token)
 	if email, err := a.Email(second); err != nil || email != "b@example.com" {
 		t.Fatalf("email %q, err %v", email, err)
+	}
+}
+
+func TestKindle(t *testing.T) {
+	reg := registry(t)
+	s := server(t, fixedIdentity("fabian@example.com"), reg, &fakeCWA{})
+	get := func(path string) string {
+		return body(t, func() (*http.Response, error) { return http.Get(s.URL + path) })
+	}
+	post := func(path, key, value string) string {
+		return body(t, func() (*http.Response, error) { return http.PostForm(s.URL+path, url.Values{key: {value}}) })
+	}
+	if page := get(""); !strings.Contains(page, "Point your Kobo") || strings.Contains(page, "Connect your Kindle") {
+		t.Fatalf("someone who joined before the choice doesn't see a Kobo: %s", page)
+	}
+	page := post("device", "device", "kindle")
+	for _, no := range []string{"Point your Kobo", "api_endpoint", "your Kobo", "library.koplugin.zip"} {
+		if strings.Contains(page, no) {
+			t.Errorf("%q on a Kindle reader's page", no)
+		}
+	}
+	if !strings.Contains(page, "jailbreak-wizard") || !strings.Contains(page, "Make my plugin") {
+		t.Fatalf("page = %s", page)
+	}
+	if early := get("library.koplugin.zip"); !strings.Contains(early, "Make my plugin first") {
+		t.Fatalf("a plugin with no login: %s", early)
+	}
+	if page = post("phone", "do", "kindle"); !strings.Contains(page, `href="library.koplugin.zip"`) {
+		t.Fatalf("page = %s", page)
+	}
+	if got := get("library.koplugin.zip"); got != "https://library.example/phone pw<"+accounts.Key("f") {
+		t.Fatalf("plugin = %s", got)
+	}
+	if page = post("device", "device", "both"); !strings.Contains(page, "Point your Kobo") || !strings.Contains(page, "Connect your Kindle") {
+		t.Fatalf("both = %s", page)
+	}
+	for _, id := range []string{"", "stranger@example.com"} {
+		other := server(t, fixedIdentity(id), reg, &fakeCWA{})
+		if got := body(t, func() (*http.Response, error) { return http.Get(other.URL + "library.koplugin.zip") }); strings.Contains(got, "pw<") {
+			t.Errorf("%q got a login", id)
+		}
 	}
 }

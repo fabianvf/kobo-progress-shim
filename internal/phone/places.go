@@ -79,6 +79,9 @@ func (s *Server) getPlace(w http.ResponseWriter, r *http.Request, a accounts.Acc
 // asked about a book with reported progress, because asking makes a state for a
 // book that had none, which then goes to the Kobo.
 func (s *Server) koboPlace(ctx context.Context, a accounts.Account, uuid string, p store.PhonePlace) (cwasync.State, bool, error) {
+	if kobo, err := s.hasKobo(ctx, a.Key()); err != nil || !kobo {
+		return cwasync.State{}, false, err
+	}
 	b, ok, err := s.store.Get(ctx, a.Key(), uuid)
 	if err != nil || !ok || b.Status == "" {
 		return cwasync.State{}, false, err
@@ -226,8 +229,20 @@ func report(p store.PhonePlace) capture.Progress {
 		LastModified: p.At.UTC().Format(time.RFC3339), Library: true}
 }
 
+// hasKobo is false for a reader with only a Kindle, so CWA isn't made to convert
+// every book they open for a Kobo that isn't there.
+func (s *Server) hasKobo(ctx context.Context, user string) (bool, error) {
+	device, err := s.store.Device(ctx, user)
+	return device != store.Kindle, err
+}
+
 func (s *Server) sendToKobo(ctx context.Context, a accounts.Account, p store.PhonePlace) {
-	if s.dryRun {
+	kobo, err := s.hasKobo(ctx, p.User)
+	if err != nil {
+		log.Printf("phone %s: %v", p.User, err)
+		return
+	}
+	if s.dryRun || !kobo {
 		s.update(ctx, p, func(saved *store.PhonePlace) { saved.Kobo = false })
 		return
 	}
